@@ -4,6 +4,7 @@ import VideoControls from './VideoControls';
 import Slider from '@mui/material/Slider';
 import VideoDrawer from './VideoDrawer';
 import InteractiveOverlays from './InteractiveOverlays';
+import usePSAngleEditor from './usePSAngleEditor';
 
 const VideoPlayer = ({
   videoURL,
@@ -22,6 +23,7 @@ const VideoPlayer = ({
 }) => {
   const [playbackError, setPlaybackError] = useState('');
   const [showPSHandBox, setShowPSHandBox] = useState(false);
+  const editPSAngle = usePSAngleEditor(tasks, selectedTask, setTasks);
   useEffect(() => { setPlaybackError(''); }, [videoURL]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -328,6 +330,7 @@ const VideoPlayer = ({
                   tasks={tasks}
                   editTaskBoundingBox={editTaskBoundingBox}
                   showPSHandBox={showPSHandBox}
+                  onPSAngleEdit={editPSAngle}
                   persons={persons}
                   setTasks={setTasks}
                   fileName={fileName}
@@ -366,6 +369,20 @@ const VideoPlayer = ({
 
           <div className="flex items-center pb-4 justify-center">
             <VideoControls videoRef={videoRef} fps={fps} isPlaying={isPlaying}/>
+            {screen === 'taskDetails' && /^Hand Pronation (Left|Right)$/.test(tasks?.[selectedTask]?.name || '') && tasks?.[selectedTask]?.data?.landMarks && (() => {
+              const task=tasks[selectedTask], rate=task.data.landmark_fps || fps;
+              const frame=Math.round(currentFrame * rate / fps);
+              const first=task.data.landmark_start_frame ?? Math.round(task.start*rate);
+              const valid=!isPlaying && frame>=first && frame<first+task.data.landMarks.length;
+              const edits=task.data.manual_ps_branch_edits || [];
+              const button='ml-2 rounded bg-blue-600 px-2 py-1 text-sm text-white disabled:opacity-40';
+              return <div className="ml-4 flex items-center gap-1" title="Adjust the angle from the current frame through the end of the task. Pause the video to edit.">
+                <span className="text-sm text-gray-100">From frame {frame}:</span>
+                <button type="button" className={button} disabled={!valid} onClick={()=>editPSAngle({branchEdit:{frame,offset:180}})}>+180°</button>
+                <button type="button" className={button} disabled={!valid} onClick={()=>editPSAngle({branchEdit:{frame,offset:-180}})}>−180°</button>
+                <button type="button" className={button} disabled={isPlaying || !edits.length} onClick={()=>editPSAngle({undoBranch:true})}>Undo last ({edits.length})</button>
+              </div>;
+            })()}
           </div>
         </div>
       )}

@@ -37,15 +37,29 @@ def update_ps_box_angle(request):
                 raise ValueError('Invalid box angle.')
             delta = (angle - baseline + 180) % 360 - 180
             corrected[idx] += delta
+        branch_edits = payload.get('branch_edits', data.get('manual_ps_branch_edits', []))
+        if not isinstance(branch_edits, list): raise ValueError('Invalid branch corrections.')
+        for edit in branch_edits:
+            frame, offset = edit['frame'], edit['offset']
+            if isinstance(frame, bool) or not isinstance(frame, int):
+                raise ValueError('A branch correction must use an integer video frame.')
+            if isinstance(offset, bool) or offset not in (-180, 180):
+                raise ValueError('A branch correction must be +180 or -180 degrees.')
+            idx = frame - first
+            if not 0 <= idx < len(corrected):
+                raise ValueError('A branch correction is outside the analyzed frames.')
+            for i in range(idx, len(corrected)):
+                corrected[i] += offset
         output = PeakfinderSignalAnalyzer().analyze(corrected, 1., start, end)
         quality_data = {**data, **output}
         if 'featureEstimationQuality' not in output:
             quality_data.pop('featureEstimationQuality', None)
         output['analysisQuality'] = assess_analysis_quality(quality_data)
         output['manual_ps_angle_correction'] = {
-            'method': 'image_plane_rotation_delta',
+            'method': 'image_plane_rotation_delta_and_manual_branch_offsets',
             'approximate': True,
             'corrected_frame_count': len(edits),
+            'branch_edits': branch_edits,
             'corrected_angles': corrected,
         }
         return Response(output)

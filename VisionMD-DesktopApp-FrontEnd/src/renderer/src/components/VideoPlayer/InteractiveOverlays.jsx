@@ -74,6 +74,7 @@ const InteractiveOverlays = ({
   displayWidth,
   displayHeight,
   showPSHandBox = false,
+  onPSAngleEdit,
 }) => {
   const svgRef = useRef(null);
   const resizingTaskRef = useRef(null);
@@ -441,7 +442,7 @@ const InteractiveOverlays = ({
         </g>
       )}
       {showPSHandBox && screen === 'taskDetails' && !editTaskBoundingBox && landMarkIndex != null && /^Hand Pronation (Left|Right)$/.test(tasks?.[selectedTask]?.name || '') && (
-        <PSHandBox task={tasks[selectedTask]} taskIndex={selectedTask} frameIndex={landMarkIndex} frameKey={currentFrame} isPlaying={isPlaying} setTasks={setTasks} svgRef={svgRef} handleSize={landmarkRadius} />
+        <PSHandBox task={tasks[selectedTask]} taskIndex={selectedTask} frameIndex={landMarkIndex} frameKey={currentFrame} isPlaying={isPlaying} onPSAngleEdit={onPSAngleEdit} svgRef={svgRef} handleSize={landmarkRadius} />
       )}
     </svg>
   );
