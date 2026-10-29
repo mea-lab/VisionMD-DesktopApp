@@ -21,6 +21,7 @@ const VideoPlayer = ({
   editTaskBoundingBox = false,
 }) => {
   const [playbackError, setPlaybackError] = useState('');
+  const [showPSHandBox, setShowPSHandBox] = useState(false);
   useEffect(() => { setPlaybackError(''); }, [videoURL]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -216,6 +217,9 @@ const VideoPlayer = ({
             <div className="flex items-center justify-center">
               <span className="text-lg font-semibold text-gray-100">{fileName}</span>
             </div>
+            {screen === 'taskDetails' && /^Hand Pronation (Left|Right)$/.test(tasks?.[selectedTask]?.name || '') && (
+              <label className="text-gray-100 flex items-center gap-2"><input type="checkbox" checked={showPSHandBox} onChange={e => setShowPSHandBox(e.target.checked)} /> Show hand box</label>
+            )}
             {/* Frame Counter */}
             <div className="flex items-center space-x-1">
               <input
@@ -318,10 +322,11 @@ const VideoPlayer = ({
                 }}
                 
               />
-              {boundingBoxes && (
+              {(boundingBoxes || showPSHandBox) && (
                 <InteractiveOverlays
                   tasks={tasks}
                   editTaskBoundingBox={editTaskBoundingBox}
+                  showPSHandBox={showPSHandBox}
                   persons={persons}
                   setTasks={setTasks}
                   fileName={fileName}

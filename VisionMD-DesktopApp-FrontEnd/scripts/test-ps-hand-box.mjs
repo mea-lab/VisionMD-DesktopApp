@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {fitHandBox,adjustHandBox} from '../src/renderer/src/components/VideoPlayer/psHandBox.js';
+const points=Array.from({length:21},(_,i)=>[20+(i%5)*5,30+Math.floor(i/5)*10]);
+points[0]=[30,70];points[5]=[20,40];points[9]=[30,40];points[17]=[40,40];
+const box=fitHandBox(points); assert(box && Number.isFinite(box.angle));
+assert.equal(fitHandBox([]),null);
+assert.deepEqual(adjustHandBox(box,'move',{x:0,y:0},{x:5,y:-3}),{...box,cx:box.cx+5,cy:box.cy-3});
+const rotated=adjustHandBox({...box,angle:0},'rotate',{x:box.cx+10,y:box.cy},{x:box.cx,y:box.cy+10});
+assert(Math.abs(rotated.angle-90)<1e-8);
+const resized=adjustHandBox({...box,angle:0},'resize',{x:0,y:0},{x:box.cx+30,y:box.cy+20});
+assert.equal(resized.w,60);assert.equal(resized.h,40);
+console.log('PASS: hand-box fit, unavailable landmarks, move, rotate and resize');
