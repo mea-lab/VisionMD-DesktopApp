@@ -15,7 +15,7 @@ export default function PSHandBox({task, taskIndex, frameIndex, frameKey, isPlay
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
     return()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);window.removeEventListener('pointercancel',end);};
   },[setTasks,svgRef]);
-  if(!box)return null;
+  if(!box || isPlaying)return null;
   const begin=(e,kind)=>{e.preventDefault();e.stopPropagation();const svg=svgRef.current, p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const ctm=svg.getScreenCTM();if(!ctm)return;drag.current={kind,start:p.matrixTransform(ctm.inverse()),box,taskIndex,taskId:task.id,frameKey,latest:null};};
   const r=Math.max(3,handleSize*1.1), rotateY=-box.h/2-r*4;
   return <g transform={`translate(${box.cx} ${box.cy}) rotate(${box.angle})`} style={{pointerEvents:isPlaying ? 'none' : 'auto'}}>

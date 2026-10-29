@@ -298,6 +298,7 @@ const VideoPlayer = ({
               <VideoDrawer
                 videoRef={videoRef}
                 boundingBoxes={boundingBoxes}
+                showPSHandBox={showPSHandBox}
                 fps={fps}
                 persons={persons}
                 tasks={tasks}

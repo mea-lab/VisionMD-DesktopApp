@@ -2,6 +2,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { landmarkDisplayColor } from './landmarkColor';
 import { landmarksForRole } from './landmarkData';
+import { fitHandBox } from './psHandBox';
 
 const VideoDrawer = ({
   videoRef,
@@ -18,6 +19,7 @@ const VideoDrawer = ({
   zoomLevel,
   videoWidth,
   videoHeight,
+  showPSHandBox = false,
 }) => {
   const canvasRef = useRef(null);
   const currentFrame = useRef(-1);
@@ -115,6 +117,33 @@ const VideoDrawer = ({
   }, [tasks, selectedTask, fps, landmark_colors]);
 
 
+  // Draw on the same video-frame callback as the landmarks, without waiting
+  // for React to render the editable SVG overlay on every playback frame.
+  const drawPSHandBox = useCallback((scaleRatio, mediaTime) => {
+    const task = tasks?.[selectedTask];
+    if (!showPSHandBox || !/^Hand Pronation (Left|Right)$/.test(task?.name || '')) return;
+    const rate = task.data?.landmark_fps ?? fps;
+    const frame = Math.round(mediaTime * rate);
+    const start = task.data?.landmark_start_frame ?? Math.round(task.start * rate);
+    const box = task.data?.manual_ps_boxes?.[frame] || fitHandBox(task.data?.allLandMarks?.[frame-start]);
+    const ctx = canvasRef.current?.getContext('2d');
+    if (!box || !ctx || !Number.isFinite(scaleRatio) || scaleRatio <= 0) return;
+    const r = Math.max(3, 5 / scaleRatio * 1.1);
+    ctx.save();
+    ctx.translate(box.cx, box.cy); ctx.rotate(box.angle * Math.PI / 180);
+    ctx.strokeStyle = 'white'; ctx.lineWidth = r/3;
+    ctx.fillStyle = 'rgba(39,168,253,0.08)';
+    ctx.fillRect(-box.w/2, -box.h/2, box.w, box.h);
+    ctx.strokeRect(-box.w/2, -box.h/2, box.w, box.h);
+    ctx.beginPath(); ctx.moveTo(0, -box.h/2); ctx.lineTo(0, -box.h/2-r*4); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -box.h/2-r*4, r, 0, 2*Math.PI); ctx.fillStyle='white'; ctx.fill();
+    [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([x,y],i) => {
+      ctx.beginPath(); ctx.arc(x*box.w/2,y*box.h/2,r,0,2*Math.PI);
+      ctx.fillStyle=['#f04444','#ffd234','#30a7ff','#49d684'][i]; ctx.fill(); ctx.stroke();
+    });
+    ctx.restore();
+  }, [tasks, selectedTask, fps, showPSHandBox]);
+
   // Modified drawFrame: we only draw bounding boxes when not in a taskBox time interval.
   const drawFrame = useCallback((currentTime) => {
       const video = videoRef.current;
@@ -145,9 +174,10 @@ const VideoDrawer = ({
 
       if (screen === 'taskDetails' && isPlaying) {
         drawLandMarks(scaleRatio, currentTime);
+        drawPSHandBox(scaleRatio, currentTime);
       }
     },
-    [videoRef, getFrameNumber, clearCanvas, drawBoundingBoxes, drawLandMarks, tasks,
+    [videoRef, getFrameNumber, clearCanvas, drawBoundingBoxes, drawLandMarks, drawPSHandBox, tasks,
       screen, isPlaying, zoomLevel, displayWidth, displayHeight, videoWidth, videoHeight]
   );
 
