@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { adjustHandBox, fitHandBox } from './psHandBox';
+import { adjustHandBox, fitHandBox, handBoxProposals } from './psHandBox';
 
 export default function PSHandBox({task, taskIndex, frameIndex, frameKey, isPlaying, setTasks, svgRef, handleSize}) {
-  const proposed=fitHandBox(task?.data?.allLandMarks?.[frameIndex]);
+  const proposed=handBoxProposals(task?.data?.allLandMarks)[frameIndex];
   const saved=task?.data?.manual_ps_boxes?.[frameKey];
   const [draft,setDraft]=useState(null);
   const drag=useRef(null);
@@ -47,7 +47,7 @@ export default function PSHandBox({task, taskIndex, frameIndex, frameKey, isPlay
     return()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);window.removeEventListener('pointercancel',end);};
   },[setTasks,svgRef]);
   if(!box || isPlaying)return null;
-  const begin=(e,kind)=>{e.preventDefault();e.stopPropagation();const svg=svgRef.current, p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const ctm=svg.getScreenCTM();if(!ctm)return;drag.current={kind,start:p.matrixTransform(ctm.inverse()),box,taskIndex,taskId:task.id,frameKey,baseline:saved?.baseline_angle ?? proposed?.angle ?? box.angle,latest:null};};
+  const begin=(e,kind)=>{e.preventDefault();e.stopPropagation();const svg=svgRef.current, p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const ctm=svg.getScreenCTM();if(!ctm)return;drag.current={kind,start:p.matrixTransform(ctm.inverse()),box,taskIndex,taskId:task.id,frameKey,baseline:saved?.baseline_angle ?? (saved ? fitHandBox(task.data?.allLandMarks?.[frameIndex])?.angle : proposed?.angle) ?? box.angle,latest:null};};
   const r=Math.max(3,handleSize*1.1), rotateY=-box.h/2-r*4;
   return <g transform={`translate(${box.cx} ${box.cy}) rotate(${box.angle})`} style={{pointerEvents:isPlaying ? 'none' : 'auto'}}>
     <rect x={-box.w/2} y={-box.h/2} width={box.w} height={box.h} fill="rgba(39,168,253,0.08)" stroke="white" strokeWidth={r/3} onPointerDown={e=>begin(e,'move')} style={{cursor:'move'}} />

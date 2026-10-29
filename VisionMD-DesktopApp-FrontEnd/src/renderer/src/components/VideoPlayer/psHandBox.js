@@ -21,3 +21,37 @@ export function adjustHandBox(initial, kind, start, point) {
   const a=initial.angle*Math.PI/180,dx=point.x-initial.cx,dy=point.y-initial.cy;
   return {...initial,w:Math.max(10,2*Math.abs(dx*Math.cos(a)+dy*Math.sin(a))),h:Math.max(10,2*Math.abs(-dx*Math.sin(a)+dy*Math.cos(a)))};
 }
+
+// Match the prototype's two-branch temporal selection. The detected
+// index-to-pinky direction is preferred, while brief 180° reversals are
+// discouraged. Missing landmark frames break the sequence rather than
+// inventing a box. This chooses a display proposal, never an angle correction.
+const proposalCache = new WeakMap();
+const circularDelta = (a,b) => ((a-b+180)%360+360)%360-180;
+export function handBoxProposals(frames) {
+  if (!Array.isArray(frames)) return [];
+  const cached=proposalCache.get(frames); if(cached) return cached;
+  const boxes=frames.map(fitHandBox);
+  const directed=frames.map((points,i)=>boxes[i] ? Math.atan2(points[17][1]-points[5][1],points[17][0]-points[5][0])*180/Math.PI : null);
+  let begin=0;
+  while(begin<boxes.length) {
+    if(directed[begin]===null){begin++;continue;}
+    let end=begin+1;while(end<boxes.length && directed[end]!==null)end++;
+    const cost=Array.from({length:end-begin},()=>[Infinity,Infinity]);
+    const parents=Array.from({length:end-begin},()=>[0,0]);cost[0]=[0,1];
+    for(let i=1;i<end-begin;i++)for(let state=0;state<2;state++){
+      const options=[0,1].map(prev=>{
+        const delta=circularDelta(directed[begin+i]+180*state,directed[begin+i-1]+180*prev);
+        return cost[i-1][prev]+(delta/30)**2+(state!==prev?.5:0)+state*.3;
+      });
+      const best=options[0]<=options[1]?0:1;parents[i][state]=best;cost[i][state]=options[best];
+    }
+    let state=cost[end-begin-1][0]<=cost[end-begin-1][1]?0:1;
+    for(let i=end-begin-1;i>=0;i--){
+      boxes[begin+i]={...boxes[begin+i],angle:directed[begin+i]+180*state};
+      if(i>0)state=parents[i][state];
+    }
+    begin=end;
+  }
+  proposalCache.set(frames,boxes);return boxes;
+}

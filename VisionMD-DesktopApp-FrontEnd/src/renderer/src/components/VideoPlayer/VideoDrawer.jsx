@@ -2,7 +2,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { landmarkDisplayColor } from './landmarkColor';
 import { landmarksForRole } from './landmarkData';
-import { fitHandBox } from './psHandBox';
+import { handBoxProposals } from './psHandBox';
 
 const VideoDrawer = ({
   videoRef,
@@ -125,7 +125,7 @@ const VideoDrawer = ({
     const rate = task.data?.landmark_fps ?? fps;
     const frame = Math.round(mediaTime * rate);
     const start = task.data?.landmark_start_frame ?? Math.round(task.start * rate);
-    const box = task.data?.manual_ps_boxes?.[frame] || fitHandBox(task.data?.allLandMarks?.[frame-start]);
+    const box = task.data?.manual_ps_boxes?.[frame] || handBoxProposals(task.data?.allLandMarks)[frame-start];
     const ctx = canvasRef.current?.getContext('2d');
     if (!box || !ctx || !Number.isFinite(scaleRatio) || scaleRatio <= 0) return;
     const r = Math.max(3, 5 / scaleRatio * 1.1);
