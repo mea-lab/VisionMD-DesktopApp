@@ -121,7 +121,8 @@ class HandPronationSupinationTask(BaseTask):
             all_landmarks=self.interpolate_missing_landmarks(all_landmarks)
             result=self.get_signal_analyzer().analyze(self.calculate_signal(essential),1.,self.task_start_time,self.task_end_time)
             return {"File name":self.video_file_name,"Task name":self.task_name,**result,
-                    "landMarks":essential,"allLandMarks":all_landmarks,"normalization_factor":1.,
+                    "landMarks":essential,"allLandMarks":all_landmarks,
+                    **self._landmarks21,"normalization_factor":1.,
                     "landmark_start_frame":self.task_start_frame_idx,
                     "landmark_fps":self.video_fps,
                     "psPipeline":self._pipeline}
@@ -288,6 +289,7 @@ class HandPronationSupinationTask(BaseTask):
                     "quality":screening["quality"],
                     "timing":{"total_seconds":round(time.perf_counter()-total_started,3),
                               "mediapipe_screen_seconds":screening["seconds"]}}
+                self._raw_landmarks21 = screening["raw"]
                 return self._format_output(screening["corrected"],screening["projected"])
 
             reason="; ".join(screening.get("reasons") or ["quality gate failed"])
@@ -341,6 +343,7 @@ class HandPronationSupinationTask(BaseTask):
         quality["final_robust_range_deg"] = float(np.ptp(np.percentile(relative, [5,95])))
         temporal = {"attempted": False, "accepted": False,
                     "reason": "unrestricted_refiner_disabled_use_constrained_branch_repair"}
+        self._raw_landmarks21 = raw.copy()
         self._angles=relative.tolist()
         self._progress(98,"Finalizing P/S signal")
         self._pipeline={"version":PS_SEARCH_VERSION,"engine":"yolo_wilor","requires_verification":not quality["pass"] or repaired_angle,"roi_mode":"dynamic" if direct_dynamic or rerun else "fixed","dynamic_rerun":rerun,"fixed_to_typical_crop_ratio":ratio,"localization_fps":12.,"track_coverage":coverage,"localization":self._localization,"quality":quality,"temporal_refiner":temporal,"branch_repair":branch_repair,"cross_crop_repair":cross_crop,"review":{"original_relative_angle":original_relative.tolist(),"final_relative_angle":relative.tolist(),"fps":self.video_fps,"start_frame":self.task_start_frame_idx,"angle_method":quality["angle_method"],"reference_landmarks":{"geometry":{"longitudinal":[0,9],"across_palm":[17,5]},"palm_normal":{"plane":[0,1,7],"facing_hint":[4,20]}},"status":"automatic_repair_requires_review" if repaired_angle else ("review_required" if not quality["pass"] else "provisional")},"hand_detector":_hand_model_path(),"screening":{key:value for key,value in screening.items() if key not in {"raw","projected","corrected","final","diagnostics"}} if screening else {"skipped":True,"reason":"WiLoR explicitly requested"},"timing":{"localization_seconds":round(localization_seconds,3),"initial_wilor_seconds":round(initial_inference_seconds,3),"dynamic_rerun_seconds":round(rerun_seconds,3),"cross_crop_seconds":round(cross_crop_seconds,3),"total_seconds":round(time.perf_counter()-total_started,3)}}
@@ -348,6 +351,18 @@ class HandPronationSupinationTask(BaseTask):
 
     def _format_output(self,corrected,projected):
         """Serialize full-frame 2-D overlays plus cached 3-D/final-angle data."""
+        self._landmarks21 = {
+            "handLandmarks3D": np.asarray(corrected).tolist(),
+            "handLandmarks3DRaw": np.asarray(self._raw_landmarks21).tolist(),
+            "handLandmarks3DMetadata": {
+                "schema_version": 1, "point_count": 21,
+                "order": "wrist, thumb(4), index(4), middle(4), ring(4), little(4)",
+                "coordinates": "model hand-relative XYZ; not scene/world positions",
+                "frame_start": self.task_start_frame_idx, "fps": self.video_fps,
+                "engine": self._pipeline.get("engine"),
+                "note": "Angle-only repairs do not rotate these landmarks.",
+            },
+        }
         essential=[]; all_points=[]
         for angle,world,xy in zip(self._angles,corrected,projected):
             # ``infer_rois_with_projection`` returns coordinates in the full,
