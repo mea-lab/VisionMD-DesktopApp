@@ -69,6 +69,10 @@ const WavePlotEditable = ({
 
   const applyCachedAnalysisRange = async (range, normStrategy) => {
     const task = tasks[selectedTaskIndex];
+    if (currentData.manual_ps_branch_edits?.length) {
+      setRangeError('Undo the manual angle offsets before changing the analysis range, which recalculates from the original landmarks.');
+      return;
+    }
     const analysisLandmarks = landmarksForRole(currentData, 'analysis');
     const normalizationLandmarks = landmarksForRole(currentData, 'normalization');
     const cache = currentData.analysis_cache || {

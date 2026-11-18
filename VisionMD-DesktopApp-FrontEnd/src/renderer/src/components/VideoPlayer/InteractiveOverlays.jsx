@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState } from 'react';
+import PSHandBox from './PSHandBox';
 import { editTaskBox } from '../../pages/TaskSelection/taskBoundingBox';
 import { landmarkDisplayColor } from './landmarkColor';
 import { canEditLandmarks, landmarkKey, landmarksForRole } from './landmarkData';
@@ -72,6 +73,8 @@ const InteractiveOverlays = ({
   videoRef,
   displayWidth,
   displayHeight,
+  showPSHandBox = false,
+  onPSAngleEdit,
 }) => {
   const svgRef = useRef(null);
   const resizingTaskRef = useRef(null);
@@ -437,6 +440,9 @@ const InteractiveOverlays = ({
             });
           })()}
         </g>
+      )}
+      {showPSHandBox && screen === 'taskDetails' && !editTaskBoundingBox && landMarkIndex != null && /^Hand Pronation (Left|Right)$/.test(tasks?.[selectedTask]?.name || '') && (
+        <PSHandBox task={tasks[selectedTask]} taskIndex={selectedTask} frameIndex={landMarkIndex} frameKey={currentFrame} isPlaying={isPlaying} onPSAngleEdit={onPSAngleEdit} svgRef={svgRef} handleSize={landmarkRadius} />
       )}
     </svg>
   );
