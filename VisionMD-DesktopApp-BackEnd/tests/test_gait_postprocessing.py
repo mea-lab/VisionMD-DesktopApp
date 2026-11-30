@@ -4,10 +4,7 @@ import pytest
 from rest_framework.test import APIRequestFactory
 
 from app.analysis.signal_analyzers.gait_signal_analyzer import GaitSignalAnalyzer
-from app.analysis.signal_analyzers.gait_spatial_calibration import (
-    HEIGHT_CALIBRATION_COEFFICIENT,
-    height_spatial_calibration,
-)
+from app.analysis.signal_analyzers.gait_spatial_calibration import height_spatial_calibration
 from app.analysis.tasks.base_task import BaseTask
 from app.analysis.tasks.gait import GaitTask
 from app.views.update_gait_segments import update_gait_segments
@@ -101,19 +98,32 @@ def test_feature_pooling_uses_event_counts_not_segment_counts():
     assert not np.isclose(pooled["Average step time"], 2.0)
 
 
-def test_height_spatial_calibration_uses_median_head_to_ankle_stature():
+@pytest.mark.parametrize("world_coordinates", [False, True])
+def test_k2_uses_lowest_camera_y_ankle_and_median_extent_per_pass(world_coordinates):
     poses = np.zeros((5, 17, 3), dtype=float)
-    poses[:, 0, 1] = np.asarray([1700, 1700, 1700, 1700, 2500], dtype=float)
+    poses[:, 10, 1] = [1536, 1490, 1536, 2200, np.nan]
+    poses[:, 13, 1] = [1490, 1536, 1490, 1490, 1490]
+    poses[:, 10, 2] = 1000
+    mirrored = poses.copy()
+    mirrored[..., 1] *= 0.8
+    extrinsic = None
+    if world_coordinates:
+        extrinsic = np.array([[1, 0, 0, 0], [0, 0, 1, 300], [0, -1, 0, 0], [0, 0, 0, 1]])
+        poses = (poses - extrinsic[:3, 3]) @ extrinsic[:3, :3]
+        mirrored = (mirrored - extrinsic[:3, 3]) @ extrinsic[:3, :3]
 
-    calibration = height_spatial_calibration(poses, height_cm=170)
+    calibration = height_spatial_calibration(poses, 170, mirrored, extrinsic)
 
-    assert np.isclose(calibration["model_straight_stature_m"], 1.7)
-    assert np.isclose(calibration["scale_factor"], HEIGHT_CALIBRATION_COEFFICIENT)
-    assert calibration["source_pose_pass"] == "original"
+    assert calibration["version"] == "height-stature-k2-v1"
+    assert np.isclose(calibration["model_standing_height_m"], 1.6)
+    assert np.isclose(calibration["mirrored_model_standing_height_m"], 1.28)
+    assert np.isclose(calibration["scale_factor"], 1.7 / 1.6)
+    assert np.isclose(calibration["mirrored_scale_factor"], 1.7 / 1.28)
     assert calibration["applied_to"] == ["step_length", "step_speed"]
 
 
-def test_straight_segment_analysis_applies_one_scale_to_both_pose_passes():
+@pytest.mark.parametrize("mirrored_scale", [None, 0.9])
+def test_straight_segment_analysis_applies_saved_scale_for_each_pose_pass(mirrored_scale):
     class StubAnalyzer:
         @staticmethod
         def analyze(
@@ -151,6 +161,8 @@ def test_straight_segment_analysis_applies_one_scale_to_both_pose_passes():
     poses = np.zeros((90, 17, 3), dtype=float)
     poses[:, 14, 2] = np.arange(90) * 10.0
     calibration = {"version": "test", "scale_factor": 0.8}
+    if mirrored_scale is not None:
+        calibration["mirrored_scale_factor"] = mirrored_scale
 
     analysis = task.analyze_straight_walking_segments(
         StubAnalyzer(),
@@ -166,7 +178,9 @@ def test_straight_segment_analysis_applies_one_scale_to_both_pose_passes():
 
     assert np.isclose(analysis["results"]["Average step length"], 0.48)
     assert np.isclose(analysis["results"]["Average velocity"], 0.96)
-    assert np.isclose(analysis["results_mirrored"]["Average step length"], 0.48)
+    expected_mirrored_scale = 0.8 if mirrored_scale is None else mirrored_scale
+    assert np.isclose(analysis["results_mirrored"]["Average step length"], 0.6 * expected_mirrored_scale)
+    assert np.isclose(analysis["results_mirrored"]["Average velocity"], 1.2 * expected_mirrored_scale)
     assert np.isclose(analysis["results"]["Average step time"], 0.5)
     assert analysis["quality"]["spatial_calibration"] == calibration
 

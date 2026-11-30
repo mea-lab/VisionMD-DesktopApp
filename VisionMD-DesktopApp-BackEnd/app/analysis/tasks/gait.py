@@ -117,12 +117,18 @@ class GaitTask(BaseTask):
             self._progress(90, "Calculating gait measures…")
             signal_analyzer = self.get_signal_analyzer()
             calibration_poses = landmarks['poses3d']
+            calibration_poses_mirrored = landmarks_mirrored['poses3d']
             if self.full_person_visibility is not None:
                 ranges = restrict_walking_ranges([(0, len(calibration_poses))], self.full_person_visibility, len(calibration_poses))
                 if not ranges:
                     raise ValueError("No frames show the full person (head and both feet).")
                 calibration_poses = np.concatenate([calibration_poses[a:b] for a,b in ranges])
-            spatial_calibration = height_spatial_calibration(calibration_poses, self.height_cm)
+                calibration_poses_mirrored = np.concatenate(
+                    [calibration_poses_mirrored[a:b] for a, b in ranges]
+                )
+            spatial_calibration = height_spatial_calibration(
+                calibration_poses, self.height_cm, calibration_poses_mirrored, self.extrinsic_matrix
+            )
             # Use the anatomical labels exactly as MeTRAbs produced them for
             # orientation.  The continuity-based left/right correction used by
             # gait inference can intentionally swap labels as a person turns and
@@ -351,7 +357,8 @@ class GaitTask(BaseTask):
         """Analyze non-turning portions and pool their individual gait events."""
         spatial_calibration = spatial_calibration or {"scale_factor": 1.0}
         spatial_scale = float(spatial_calibration.get("scale_factor", 1.0))
-        if not np.isfinite(spatial_scale) or spatial_scale <= 0:
+        mirrored_spatial_scale = float(spatial_calibration.get("mirrored_scale_factor", spatial_scale))
+        if not all(np.isfinite(scale) and scale > 0 for scale in (spatial_scale, mirrored_spatial_scale)):
             raise ValueError("Gait spatial calibration scale must be positive and finite.")
         frame_count = len(poses)
         candidate_ranges = []
@@ -401,7 +408,7 @@ class GaitTask(BaseTask):
                 mirrored_result, mirrored_segment_events, mirrored_segment_samples, mirrored_quality = analyzer.analyze(
                     phases_mirrored[start:end], strides_mirrored[start:end],
                     poses_mirrored[start:end], self.fps, return_details=True,
-                    spatial_scale=spatial_scale,
+                    spatial_scale=mirrored_spatial_scale,
                 )
             except Exception as exc:
                 segment_quality.append({
@@ -422,7 +429,7 @@ class GaitTask(BaseTask):
             ))
             steady_spatial["mirrored"].append(segment_ankle_length_speed(
                 mirrored_segment_events, poses_mirrored[start:end], self.fps,
-                spatial_scale,
+                mirrored_spatial_scale,
             ))
             original_samples.append(samples)
             mirrored_samples.append(mirrored_segment_samples)
