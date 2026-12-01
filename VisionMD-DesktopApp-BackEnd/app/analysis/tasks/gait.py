@@ -360,6 +360,10 @@ class GaitTask(BaseTask):
         mirrored_spatial_scale = float(spatial_calibration.get("mirrored_scale_factor", spatial_scale))
         if not all(np.isfinite(scale) and scale > 0 for scale in (spatial_scale, mirrored_spatial_scale)):
             raise ValueError("Gait spatial calibration scale must be positive and finite.")
+        # Historical caches record which measures were calibrated at analysis time.
+        scale_stride = "stride_length" in spatial_calibration.get("applied_to", ())
+        original_stride_args = {"stride_scale": spatial_scale} if scale_stride else {}
+        mirrored_stride_args = {"stride_scale": mirrored_spatial_scale} if scale_stride else {}
         frame_count = len(poses)
         candidate_ranges = []
         cursor = 0
@@ -404,11 +408,13 @@ class GaitTask(BaseTask):
                     phases[start:end], strides[start:end], poses[start:end], self.fps,
                     return_details=True,
                     spatial_scale=spatial_scale,
+                    **original_stride_args,
                 )
                 mirrored_result, mirrored_segment_events, mirrored_segment_samples, mirrored_quality = analyzer.analyze(
                     phases_mirrored[start:end], strides_mirrored[start:end],
                     poses_mirrored[start:end], self.fps, return_details=True,
                     spatial_scale=mirrored_spatial_scale,
+                    **mirrored_stride_args,
                 )
             except Exception as exc:
                 segment_quality.append({

@@ -41,5 +41,5 @@ def height_spatial_calibration(poses_mm, height_cm, poses_mirrored_mm, extrinsic
         "mirrored_model_standing_height_m": mirrored_stature_m,
         "scale_factor": height_m / original_stature_m,
         "mirrored_scale_factor": height_m / mirrored_stature_m,
-        "applied_to": ["step_length", "step_speed"],
+        "applied_to": ["step_length", "stride_length", "step_speed"],
     }

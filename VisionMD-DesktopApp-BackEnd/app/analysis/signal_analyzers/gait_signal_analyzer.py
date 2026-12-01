@@ -42,6 +42,7 @@ class GaitSignalAnalyzer(BaseSignalAnalyzer):
     def analyze(
         self, phases, strides, poses_3D, fps, return_details=False,
         spatial_scale=1.0,
+        stride_scale=1.0,
     ) -> dict:
         if GaitSignalAnalyzer._gait_phase_order_idx is None:
             GaitSignalAnalyzer._gait_phase_order_idx = np.array(
@@ -66,6 +67,7 @@ class GaitSignalAnalyzer(BaseSignalAnalyzer):
                 fps,
                 return_samples=True,
                 spatial_scale=spatial_scale,
+                stride_scale=stride_scale,
             )
         except (ValueError, IndexError):
             # Event validation is deliberately conservative.  If it leaves too
@@ -83,6 +85,7 @@ class GaitSignalAnalyzer(BaseSignalAnalyzer):
                 fps,
                 return_samples=True,
                 spatial_scale=spatial_scale,
+                stride_scale=stride_scale,
             )
 
         quality.update({
@@ -116,6 +119,7 @@ class GaitSignalAnalyzer(BaseSignalAnalyzer):
         fps,
         return_samples=False,
         spatial_scale=1.0,
+        stride_scale=1.0,
     ) -> dict:
         """
         Analyze spatiotemporal gait features from gait event timings and 3D keypoints.
@@ -248,7 +252,7 @@ class GaitSignalAnalyzer(BaseSignalAnalyzer):
             for side, ankle_index in (("left", 6), ("right", 3)):
                 side_key = "step_width_sides" if key == "step_widths" else "step_sides"
                 samples[f"{sample_key}_{side}"] = synthgait[key][synthgait[side_key] == ankle_index]
-        samples.update(stride_samples(gait_event_dic, kp, float(fps)))
+        samples.update(stride_samples(gait_event_dic, kp, float(fps), stride_scale))
         samples.update(study_segment_summaries(samples))
         samples.update(phase_time_samples(gait_event_dic, float(fps)))
         samples.update(ankle_lift_samples(kp, gait_event_dic, float(fps)))

@@ -13,7 +13,7 @@ def robust(values):
     return values
 
 
-def stride_samples(events, kp, fps):
+def stride_samples(events, kp, fps, spatial_scale=1.0):
     # kp is in metres, already ordered as the gait phase skeleton.
     contacts = {side: np.sort(np.asarray(events[side + '_down'], dtype=float)) for side in ('left', 'right')}
     contacts = {s: v[np.isfinite(v) & (v >= 0) & (v < len(kp))] for s, v in contacts.items()}
@@ -32,10 +32,8 @@ def stride_samples(events, kp, fps):
         duration = np.diff(frames) / fps
         displacement = np.abs(np.diff(kp[frames, joint][:, [0, 2]], axis=0) @ (travel / norm))
         valid = (duration > 0) & (duration <= 4) & np.isfinite(displacement)
-        # Archived study extension uses reconstructed pose coordinates without
-        # the extra height multiplier applied to the routine step length.
         result['stride_time_' + side] = robust(duration[valid])
-        result['stride_length_' + side] = robust(displacement[valid])
+        result['stride_length_' + side] = robust(displacement[valid]) * spatial_scale
     return result
 
 

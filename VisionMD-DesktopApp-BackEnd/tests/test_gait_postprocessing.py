@@ -119,7 +119,7 @@ def test_k2_uses_lowest_camera_y_ankle_and_median_extent_per_pass(world_coordina
     assert np.isclose(calibration["mirrored_model_standing_height_m"], 1.28)
     assert np.isclose(calibration["scale_factor"], 1.7 / 1.6)
     assert np.isclose(calibration["mirrored_scale_factor"], 1.7 / 1.28)
-    assert calibration["applied_to"] == ["step_length", "step_speed"]
+    assert calibration["applied_to"] == ["step_length", "stride_length", "step_speed"]
 
 
 @pytest.mark.parametrize("mirrored_scale", [None, 0.9])
@@ -127,7 +127,7 @@ def test_straight_segment_analysis_applies_saved_scale_for_each_pose_pass(mirror
     class StubAnalyzer:
         @staticmethod
         def analyze(
-            phases, strides, poses, fps, return_details=False, spatial_scale=1.0
+            phases, strides, poses, fps, return_details=False, spatial_scale=1.0, stride_scale=1.0
         ):
             events = {
                 "left_down": np.asarray([10.0, 40.0]),
@@ -144,6 +144,8 @@ def test_straight_segment_analysis_applies_saved_scale_for_each_pose_pass(mirror
                 "step_speed": np.asarray([1.0, 1.4]),
                 "step_speed_left": np.asarray([1.0]),
                 "step_speed_right": np.asarray([1.4]),
+                "stride_length_left": np.asarray([1.1]) * stride_scale,
+                "stride_length_right": np.asarray([1.3]) * stride_scale,
                 "arm_correlation": np.asarray([0.0]),
                 "arm_correlation_weight": np.asarray([len(poses)]),
             }
@@ -163,6 +165,7 @@ def test_straight_segment_analysis_applies_saved_scale_for_each_pose_pass(mirror
     calibration = {"version": "test", "scale_factor": 0.8}
     if mirrored_scale is not None:
         calibration["mirrored_scale_factor"] = mirrored_scale
+        calibration["applied_to"] = ["step_length", "stride_length", "step_speed"]
 
     analysis = task.analyze_straight_walking_segments(
         StubAnalyzer(),
@@ -181,6 +184,10 @@ def test_straight_segment_analysis_applies_saved_scale_for_each_pose_pass(mirror
     expected_mirrored_scale = 0.8 if mirrored_scale is None else mirrored_scale
     assert np.isclose(analysis["results_mirrored"]["Average step length"], 0.6 * expected_mirrored_scale)
     assert np.isclose(analysis["results_mirrored"]["Average velocity"], 1.2 * expected_mirrored_scale)
+    original_stride_scale = 1.0 if mirrored_scale is None else 0.8
+    mirrored_stride_scale = 1.0 if mirrored_scale is None else mirrored_scale
+    assert np.isclose(analysis["results"]["Average stride length"], 1.2 * original_stride_scale)
+    assert np.isclose(analysis["results_mirrored"]["Average stride length"], 1.2 * mirrored_stride_scale)
     assert np.isclose(analysis["results"]["Average step time"], 0.5)
     assert analysis["quality"]["spatial_calibration"] == calibration
 
@@ -329,10 +336,12 @@ def test_spatial_scale_changes_length_and_speed_without_changing_width_or_timing
 
     raw = analyzer.analyze_gait_video_features(events, poses, order, fps=30.0)
     scaled = analyzer.analyze_gait_video_features(
-        events, poses, order, fps=30.0, spatial_scale=0.8
+        events, poses, order, fps=30.0, spatial_scale=0.8, stride_scale=0.8
     )
 
     assert np.isclose(scaled["Average step length"], raw["Average step length"] * 0.8)
+    assert np.isclose(scaled["Average stride length"], raw["Average stride length"] * 0.8)
+    assert np.isclose(scaled["Average stride time"], raw["Average stride time"])
     assert np.isclose(scaled["Average velocity"], raw["Average velocity"] * 0.8)
     assert np.isclose(scaled["Step width"], raw["Step width"])
     assert np.isclose(scaled["Average step time"], raw["Average step time"])
