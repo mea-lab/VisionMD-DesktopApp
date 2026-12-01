@@ -61,3 +61,6 @@ VisionMD-DesktopApp-BackEnd/app/analysis/models/metrabs_eff2l_384px_800k_28ds_py
 VisionMD-DesktopApp-BackEnd/app/analysis/models/wilor_mini/pretrained_models/
 VisionMD-DesktopApp-BackEnd/app/analysis/models/wilor_mini/pretrained_models.zip
 VisionMD-DesktopApp-BackEnd/dist.before-*/
+
+!VisionMD-DesktopApp-BackEnd/app/analysis/models/hand_detector/
+!VisionMD-DesktopApp-BackEnd/app/analysis/models/hand_detector/hand_yolov8x_mixed.pt

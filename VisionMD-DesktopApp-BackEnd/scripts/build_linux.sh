@@ -1,4 +1,4 @@
-./scripts/get_models.sh
+./scripts/get_models.sh || exit $?
 
 pyinstaller serve_linux.py \
   --console \

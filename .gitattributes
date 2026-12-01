@@ -1,0 +1,1 @@
+/VisionMD-DesktopApp-BackEnd/app/analysis/models/hand_detector/hand_yolov8x_mixed.pt filter=lfs diff=lfs merge=lfs -text

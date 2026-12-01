@@ -74,30 +74,20 @@ conda env create -f environment_{OS}.yml
 conda activate VisionMD
 ```
 
-### 2. Download the models
-Large model weights are intentionally downloaded locally rather than stored in
-Git. Download and verify all required WiLoR, hand-localization, and MeTRAbs
-assets with the script for your platform:
+### 2. Install the model assets
+
+Install Git LFS for the mixed-data YOLOv8x hand detector. Set up and verify
+the hand detector, WiLoR, MeTRAbs, and YOLO pose assets with the platform script.
 
 ```bash
 ./scripts/get_models.sh       # Linux / macOS
 scripts\get_models.bat         # Windows
 ```
 
-The installer is idempotent: files that already match their expected SHA-256
-are skipped, while incomplete or corrupt files are downloaded again. It creates:
-
-```text
-app/analysis/models/wilor_mini/pretrained_models/
-app/analysis/models/hand_detector/best_hand_model.pt
-app/analysis/models/metrabs_eff2l_384px_800k_28ds_pytorch/
-```
-
-These paths are ignored by Git. Run the installer before starting VisionMD;
-the full download requires approximately 3 GB of free disk space in addition
-to temporary extraction space. WiLoR can still fetch its upstream assets on
-first use when they are absent, but the setup script is preferred because it
-installs every VisionMD-specific model and verifies exact file hashes.
+The installer skips files that match the expected SHA-256. Git LFS supplies
+`app/analysis/models/hand_detector/hand_yolov8x_mixed.pt`. The installer downloads
+the other large model assets as needed. Allow about 3 GB of free disk space
+plus temporary space for archive extraction.
 
 ### 3. Start the Django Development Server
 

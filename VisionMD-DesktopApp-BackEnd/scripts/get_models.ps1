@@ -1,7 +1,6 @@
 $ErrorActionPreference = "Stop"
 
 $WiLorUrl = "https://www.dropbox.com/scl/fi/p7vxvq3prz4r46dzqoqer/pretrained_models.zip?rlkey=zwc2qnlgexrmxp7zd34cd5jio&st=c4pin9f0&dl=1"
-$HandUrl = "https://www.dropbox.com/scl/fi/ft9pcyce80hyxeuni9u7c/best_hand_model.pt?rlkey=hdghmzs69snszakdahb77cf84&st=7oealk32&dl=1"
 $MetrabsUrl = "https://www.dropbox.com/scl/fi/nzd62nooitrh68suvau2e/metrabs_eff2l_384px_800k_28ds_pytorch.zip?rlkey=cjycmqo5c6j188jb7en1esu5i&st=dvblobch&dl=1"
 
 $ModelDir = Join-Path $PSScriptRoot "..\app\analysis\models"
@@ -33,6 +32,17 @@ New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
 try {
     if (-not (Test-Path -LiteralPath $ModelDir -PathType Container)) { throw "Model directory does not exist: $ModelDir" }
 
+    $handHash = "260b0d62ffffa660bf62247a9c580dcaa245bbe7c308f991256d7d16099795ee"
+    $handTarget = Join-Path $HandDir "hand_yolov8x_mixed.pt"
+    if (-not (Test-ModelFile $handTarget $handHash)) {
+        & git -C $PSScriptRoot lfs pull --include="VisionMD-DesktopApp-BackEnd/app/analysis/models/hand_detector/hand_yolov8x_mixed.pt" --exclude=""
+        if ($LASTEXITCODE -ne 0) { throw "Unable to fetch the hand detector from Git LFS." }
+        if (-not (Test-ModelFile $handTarget $handHash)) {
+            throw "Hand detector is missing or invalid at $handTarget. Restore it from Git LFS and rerun this script."
+        }
+    }
+    Write-Host "Hand detector passed verification."
+
     $PosePath = Join-Path $ModelDir "yolo11n-pose.pt"
     if (-not (Test-ModelFile $PosePath "869e83fcdffdc7371fa4e34cd8e51c838cc729571d1635e5141e3075e9319dc0")) {
         $PoseDownload = Join-Path $WorkDir "yolo11n-pose.pt"
@@ -62,19 +72,6 @@ try {
             Install-ArchiveFile $extract $entry[0] $entry[1] (Join-Path $WiLorDir $entry[0])
         }
         Write-Host "WiLoR models installed in $WiLorDir"
-    }
-
-    $handHash = "12ec0eb2ec19324b85728c14a9de7dc4c2b0c93249ff79daff19fc9a2b58cb21"
-    $handTarget = Join-Path $HandDir "best_hand_model.pt"
-    if (Test-ModelFile $handTarget $handHash) {
-        Write-Host "Hand detector already exists and passed verification."
-    } else {
-        $handDownload = Join-Path $WorkDir "best_hand_model.pt"
-        Get-Download $HandUrl $handDownload
-        if (-not (Test-ModelFile $handDownload $handHash)) { throw "SHA-256 mismatch for best_hand_model.pt." }
-        New-Item -ItemType Directory -Force -Path $HandDir | Out-Null
-        Copy-Item -LiteralPath $handDownload -Destination $handTarget -Force
-        Write-Host "Hand detector installed in $HandDir"
     }
 
     $metrabsFiles = @(

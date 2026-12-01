@@ -4,7 +4,6 @@ set -eu
 # Download large model assets intentionally excluded from Git. Existing files
 # with the expected SHA-256 are skipped, so rerunning after interruption is safe.
 WILOR_URL="https://www.dropbox.com/scl/fi/p7vxvq3prz4r46dzqoqer/pretrained_models.zip?rlkey=zwc2qnlgexrmxp7zd34cd5jio&st=c4pin9f0&dl=1"
-HAND_URL="https://www.dropbox.com/scl/fi/ft9pcyce80hyxeuni9u7c/best_hand_model.pt?rlkey=hdghmzs69snszakdahb77cf84&st=7oealk32&dl=1"
 METRABS_URL="https://www.dropbox.com/scl/fi/nzd62nooitrh68suvau2e/metrabs_eff2l_384px_800k_28ds_pytorch.zip?rlkey=cjycmqo5c6j188jb7en1esu5i&st=dvblobch&dl=1"
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -55,6 +54,18 @@ require_tool curl
 require_tool unzip
 [ -d "$MODEL_DIR" ] || { echo "Model directory $MODEL_DIR does not exist." >&2; exit 1; }
 
+HAND_HASH="260b0d62ffffa660bf62247a9c580dcaa245bbe7c308f991256d7d16099795ee"
+HAND_TARGET="$HAND_DIR/hand_yolov8x_mixed.pt"
+if ! valid_file "$HAND_TARGET" "$HAND_HASH"; then
+  require_tool git
+  git -C "$SCRIPT_DIR" lfs pull --include="VisionMD-DesktopApp-BackEnd/app/analysis/models/hand_detector/hand_yolov8x_mixed.pt" --exclude=""
+  valid_file "$HAND_TARGET" "$HAND_HASH" || {
+    echo "Hand detector is missing or invalid at $HAND_TARGET. Restore it from Git LFS and rerun this script." >&2
+    exit 1
+  }
+fi
+echo "Hand detector passed verification."
+
 WILOR_OK=true
 valid_file "$WILOR_DIR/wilor_final.ckpt" "3e97aafc7dd08d883a4cc5a027df61fdb6fda6136dbd1319405413862ada6bb2" || WILOR_OK=false
 valid_file "$WILOR_DIR/detector.pt" "5ef3df44e42d2db52d4ffe91f83a22ce9925e2acc9abebf453f2c5d22e380033" || WILOR_OK=false
@@ -71,16 +82,6 @@ else
   install_from_archive "$WORK_DIR/wilor" MANO_RIGHT.pkl "45d60aa3b27ef9107a7afd4e00808f307fd91111e1cfa35afd5c4a62de264767" "$WILOR_DIR/MANO_RIGHT.pkl"
   install_from_archive "$WORK_DIR/wilor" mano_mean_params.npz "efc0ec58e4a5cef78f3abfb4e8f91623b8950be9eff8b8e0dbb0d036ebc63988" "$WILOR_DIR/mano_mean_params.npz"
   echo "WiLoR models installed in $WILOR_DIR"
-fi
-
-if valid_file "$HAND_DIR/best_hand_model.pt" "12ec0eb2ec19324b85728c14a9de7dc4c2b0c93249ff79daff19fc9a2b58cb21"; then
-  echo "Hand detector already exists and passed verification."
-else
-  download "$HAND_URL" "$WORK_DIR/best_hand_model.pt"
-  valid_file "$WORK_DIR/best_hand_model.pt" "12ec0eb2ec19324b85728c14a9de7dc4c2b0c93249ff79daff19fc9a2b58cb21" || { echo "SHA-256 mismatch for best_hand_model.pt." >&2; exit 1; }
-  mkdir -p "$HAND_DIR"
-  cp "$WORK_DIR/best_hand_model.pt" "$HAND_DIR/best_hand_model.pt"
-  echo "Hand detector installed in $HAND_DIR"
 fi
 
 METRABS_OK=true

@@ -76,7 +76,7 @@ not be subtracted from these visualization points.
 
 Default paths are:
 
-- `app/analysis/models/hand_detector/best_hand_model.pt`
+- `app/analysis/models/hand_detector/hand_yolov8x_mixed.pt`
 - `app/analysis/models/wilor_mini/pretrained_models/wilor_final.ckpt`
 - `app/analysis/models/wilor_temporal/wilor_bigru_refiner_final.pt`
 

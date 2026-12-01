@@ -46,13 +46,21 @@ def _device():
     return preferred_device()
 
 def _hand_model_path():
-    configured=os.environ.get("VISIONMD_HAND_DETECTOR_MODEL")
-    paths=[configured] if configured else []
-    paths += [str(Path(settings.BASE_DIR)/"app/analysis/models/hand_detector/best_hand_model.pt"),
-              "/home/apkuser/Documents/Models/HandDetectorYOLO/best_hand_model.pt"]
-    for path in paths:
-        if path and Path(path).is_file(): return path
-    raise FileNotFoundError("Set VISIONMD_HAND_DETECTOR_MODEL to best_hand_model.pt")
+    configured = os.environ.get("VISIONMD_HAND_DETECTOR_MODEL")
+    if configured and Path(configured).is_file():
+        return configured
+
+    checkpoint = Path(settings.BASE_DIR) / "app/analysis/models/hand_detector/hand_yolov8x_mixed.pt"
+    if checkpoint.is_file():
+        lfs_pointer_header = b"version https://git-lfs.github.com/spec/v1"
+        with checkpoint.open("rb") as model_file:
+            if model_file.read(len(lfs_pointer_header)) != lfs_pointer_header:
+                return str(checkpoint)
+    raise FileNotFoundError(
+        "VisionMD's hand detector is missing. Run scripts/get_models.sh "
+        "(scripts/get_models.bat on Windows) to retrieve it from Git LFS."
+    )
+
 
 def _models():
     global _HAND_MODEL,_HAND_DEVICE,_WILOR_MODEL
