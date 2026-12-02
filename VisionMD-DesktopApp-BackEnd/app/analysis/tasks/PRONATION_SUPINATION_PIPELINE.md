@@ -4,8 +4,8 @@ VisionMD's pronation/supination task is a sequence pipeline, not a collection
 of independent frame predictions. In the default `auto` mode its path is:
 
 1. **Person selection.** The user-selected VisionMD subject rectangle limits
-   every hand-detector search. This prevents hands belonging to clinicians,
-   bystanders, and reflections from competing with the subject.
+   the initial hand search and anchors the pose track during wrist-guided
+   recovery. The pose track follows the selected participant.
 2. **Fast MediaPipe screen.** MediaPipe Hand Landmarker estimates 21 world
    landmarks at the source frame rate inside that rectangle. This result is
    accepted only with at least 95% coverage, low landmark/angle discontinuity,
@@ -18,7 +18,12 @@ of independent frame predictions. In the default `auto` mode its path is:
    on a provisional result.
 4. **Sparse YOLO localization.** The custom left/right hand model is sampled
    at 12 Hz. Detections are associated one-to-one between sampled frames and
-   the sustained track with the most normalized motion is selected.
+   the sustained track with the most normalized motion is selected. If the
+   expanded searches and bounded track recovery fail, the bundled YOLO pose
+   model estimates both wrists and elbows. The selected wrist guides hand
+   association, and missing samples with a confident wrist get a second
+   search in a wrist-centered crop. The recovered boxes go through the same
+   localization gate and WiLoR angle quality checks.
 5. **Adaptive ROI selection.** Detection boxes are interpolated to every video
    frame. A robust fixed square is preferred when it remains compact (fixed
    side / typical dynamic side <= 1.7). Wide trajectories start with dynamic
@@ -91,8 +96,10 @@ VisionMD task side determines the class; it is not inferred from screen side.
 ## Quality metadata
 
 The API response includes `psPipeline.engine`, screening diagnostics, ROI mode,
-localization coverage,
-whether a dynamic rerun occurred, and the severe-failure diagnostics. These
+localization coverage, whether a dynamic rerun occurred, and the
+severe-failure diagnostics. Wrist-assisted results record
+`psPipeline.localization.wrist_recovery_used` and the initial wrist search
+and crop retry in `psPipeline.localization.attempts`. These
 checks choose between fixed and dynamic crops; they are deliberately not a
 clinical validity score.
 
@@ -112,9 +119,9 @@ Important limits are centralized in `_pronation_supination.py`:
 
 If the MediaPipe screen is rejected, that rejection is metadata rather than a
 task failure: WiLoR begins automatically. WiLoR analysis stops with an
-explanatory error when no hand track persists through
-at least half of sampled localization frames. It does not silently switch to
-the other hand. A legacy cached P/S result without the persisted final angle
+explanatory error if recovery cannot supply detections on at least 80% of
+sampled frames with gaps of at most 0.5 seconds. The requested wrist anchors
+the recovery track. A legacy cached P/S result without the persisted final angle
 must be analyzed once again with this pipeline before cached subrange editing.
 
 When investigating a questionable result, inspect `psPipeline.quality` first,

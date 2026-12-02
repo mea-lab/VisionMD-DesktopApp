@@ -8,7 +8,8 @@ Pipeline ownership is deliberately separated:
 
 The selected VisionMD subject box anchors a padded YOLO search area.
 Handedness, a participant reach envelope, and temporal association constrain
-hand selection; incomplete tracks trigger wider search or an explicit failure. A compact fixed hand ROI is attempted when appropriate. Wide
+hand selection; incomplete tracks trigger wider search and wrist-guided recovery.
+A compact fixed hand ROI is attempted when appropriate. Wide
 hand trajectories start in dynamic mode; a diagnostically failed fixed result
 is automatically rerun with interpolated dynamic ROIs.
 """
@@ -33,8 +34,9 @@ from ._wilor_ps_pipeline import (WiLorBatch, angle_anomaly_diagnostics,
 from ._ps_branch_repair import repair_branch
 from ._ps_cross_crop_repair import repair_cross_crop_branch
 from ._ps_track_recovery import select_recovery_track
+from ._ps_wrist_localization import recover_wrist_track
 from ._mediapipe_ps_screen import screen_mediapipe_world_landmarks
-from app.analysis.model_registry import reset_yolo_runtime
+from app.analysis.model_registry import get_model, reset_yolo_runtime
 from app.analysis.signal_analyzers.peakfinder_signal_analyzer import PeakfinderSignalAnalyzer
 from app.analysis.torch_device import preferred_device, run_with_device_fallback
 
@@ -242,7 +244,24 @@ class HandPronationSupinationTask(BaseTask):
                     width = candidate_width; height = candidate_height
                     break
         if not quality["pass"]:
-            raise ValueError("P/S hand tracking remains unreliable after expanding the search: "
+            self._progress(47, "Recovering the hand track using the participant’s wrist")
+            pose_path = Path(settings.BASE_DIR) / "app/analysis/models/yolo11n-pose.pt"
+            if pose_path.is_file():
+                pose_model = get_model(("ps_wrist_pose", str(pose_path)), lambda: YOLO(str(pose_path)))
+                wrist_track, wrist_attempts = recover_wrist_track(
+                    self, model, pose_model, _device(), count, step, width, height)
+                attempts.extend(wrist_attempts)
+                quality = {key: value for key, value in wrist_attempts[-1].items()
+                           if key not in {"association", "retry_regions"}}
+                self._localization = {"version": "ps-wrist-recovery-v1", "attempts": attempts,
+                                      "expanded_retry": True, "wrist_recovery_used": quality["pass"], **quality}
+                if quality["pass"]:
+                    track = wrist_track
+            else:
+                attempts.append({"association": "participant_wrist", "pass": False,
+                                 "reasons": ["Participant pose weights are unavailable"]})
+        if not quality["pass"]:
+            raise ValueError("P/S hand tracking remains unreliable after recovery: "
                              + "; ".join(quality["reasons"]) +
                              ". Select a wider participant box or a shorter reliable interval.")
         timed = np.array([i for i,_ in track]); boxes = np.array([x for _,x in track])

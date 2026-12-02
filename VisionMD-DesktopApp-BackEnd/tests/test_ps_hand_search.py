@@ -70,6 +70,16 @@ def test_localizer_retries_and_refuses_unresolved_tracks(monkeypatch, recover):
 
     monkeypatch.setattr(ps.cv2,'VideoCapture',Capture)
     monkeypatch.setattr(ps.BaseTask,'correct_frame_orientation',lambda frame,rotation: frame)
+    wrist_calls = []
+
+    def failed_wrist_retry(*args):
+        wrist_calls.append(True)
+        return [], [{"association": "participant_wrist", "pass": False,
+                     "reasons": ["Hand localization coverage below 80%"]}]
+
+    monkeypatch.setattr(ps.Path, "is_file", lambda path: True)
+    monkeypatch.setattr(ps, "get_model", lambda key, factory: object())
+    monkeypatch.setattr(ps, "recover_wrist_track", failed_wrist_retry)
     monkeypatch.setattr(ps,'_HAND_DEVICE','cpu')
     monkeypatch.setattr(ps,'run_with_device_fallback',lambda f,*a,**k:(f('cpu'),'cpu'))
     task=HandPronationRightTask()
@@ -79,9 +89,11 @@ def test_localizer_retries_and_refuses_unresolved_tracks(monkeypatch, recover):
     if recover:
         result=task._localize(Model())
         assert result[-1] == 1.
+        assert not wrist_calls
     else:
         with pytest.raises(ValueError,match='remains unreliable'):
             task._localize(Model())
+        assert wrist_calls == [True]
     assert task._localization['expanded_retry']
     assert len([a for a in task._localization['attempts'] if a['association']=='legacy_greedy']) == 2
 
