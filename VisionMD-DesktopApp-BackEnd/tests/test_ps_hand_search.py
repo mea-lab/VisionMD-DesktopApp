@@ -107,3 +107,31 @@ def test_ps_cache_key_changes_with_search_version(monkeypatch,tmp_path):
     monkeypatch.setattr(_ps_hand_search,'PS_SEARCH_VERSION','next-version')
     assert old != analysis_cache.cache_key('1','hand_pronation_right','{}')
     assert other == analysis_cache.cache_key('1','finger_tap_right','{}')
+
+
+@pytest.mark.parametrize("method, expected_screening", [(None, False), ("auto", False),
+                                                        ("wilor", False), ("mediapipe", True)])
+def test_mediapipe_screening_requires_opt_in(monkeypatch, method, expected_screening):
+    from app.analysis.tasks import _pronation_supination as ps
+    from app.analysis.tasks.hand_pronation_right import HandPronationRightTask
+
+    class ReachedWiLoR(Exception):
+        pass
+
+    attempted = []
+
+    def reject_screen(*args, **kwargs):
+        attempted.append(True)
+        return {"accepted": False}
+
+    def load_wilor():
+        raise ReachedWiLoR
+
+    monkeypatch.setattr(ps, "screen_mediapipe_world_landmarks", reject_screen)
+    monkeypatch.setattr(ps, "_models", load_wilor)
+    task = HandPronationRightTask()
+    if method is not None:
+        task.ps_method = method
+    with pytest.raises(ReachedWiLoR):
+        task.extract_landmarks()
+    assert bool(attempted) == expected_screening

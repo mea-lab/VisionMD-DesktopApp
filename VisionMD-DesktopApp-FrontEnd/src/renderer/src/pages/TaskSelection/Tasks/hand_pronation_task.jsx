@@ -12,7 +12,6 @@ const HandPronationTask = ({ side, task, onFieldChange, onTaskDelete, onTimeMark
     // P/S is an angular signal, so hand-size normalization is intentionally
     // not applied.  The backend always keeps the scale at 1 degree/degree.
     if (!task.norm_strategy) onFieldChange('NONE', 'norm_strategy', task);
-    if (!task.ps_method) onFieldChange('auto', 'ps_method', task);
   }, []);
 
   return (
@@ -43,15 +42,17 @@ const HandPronationTask = ({ side, task, onFieldChange, onTaskDelete, onTimeMark
           </div>
           <div className="flex w-full items-center gap-2 text-sm text-gray-100">
             <label htmlFor={`ps-method-${task.id}`}>Analysis engine:</label>
-            <select id={`ps-method-${task.id}`} value={task.ps_method || 'auto'}
+            <select id={`ps-method-${task.id}`} value={task.ps_method === 'mediapipe' ? 'mediapipe' : 'wilor'}
               onChange={event => onFieldChange(event.target.value, 'ps_method', task)}
               className="rounded-lg border border-zinc-500 bg-zinc-600 px-2 py-1.5 text-gray-100">
-              <option value="auto">MediaPipe screening, then WiLoR if needed</option>
-              <option value="wilor">WiLoR only</option>
+              <option value="wilor">WiLoR (default)</option>
+              <option value="mediapipe">MediaPipe screening, then WiLoR if needed</option>
             </select>
           </div>
           <p className="text-gray-200 text-sm">The P/S signal is palm orientation in degrees around the forearm axis; it is not hand-size normalized.</p>
-          <p className="text-amber-300 text-xs">MediaPipe 3-D results are provisional and must be visually verified. Failed screening automatically falls back to WiLoR.</p>
+          {task.ps_method === 'mediapipe' && (
+            <p className="text-amber-300 text-xs">MediaPipe 3-D results require visual verification. Failed screening falls back to WiLoR.</p>
+          )}
         </div>
       </Collapse>
     </div>

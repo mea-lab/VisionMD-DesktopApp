@@ -122,7 +122,7 @@ class HandPronationSupinationTask(BaseTask):
         self.task_name=self.task_norm_strategy=None; self.task_start_time=self.task_end_time=None
         self.task_start_frame_idx=self.task_end_frame_idx=None; self.original_bounding_box=None
         self.enlarged_bounding_box=self.subject_bounding_boxes=None; self._angles=None; self._pipeline={}
-        self.ps_method="auto"
+        self.ps_method="wilor"
         self._progress=lambda *_args,**_kwargs:None; self._cancelled=lambda:False
 
     def api_response(self,request):
@@ -148,7 +148,7 @@ class HandPronationSupinationTask(BaseTask):
         self.video_fps=float(meta["fps"]); self.video_rotation=meta["rotation"]; self.video_file_name=meta["video_name"]
         self.video_file_path=os.path.join(folder,self.video_file_name); self.task_name=payload["task_name"]
         self.task_norm_strategy=payload.get("norm_strategy","NONE"); self.task_start_time=float(payload["start_time"]); self.task_end_time=float(payload["end_time"])
-        self.ps_method=payload.get("ps_method","auto")
+        self.ps_method=payload.get("ps_method", "wilor")
         self.task_start_frame_idx=round(self.video_fps*self.task_start_time); self.task_end_frame_idx=round(self.video_fps*self.task_end_time); self.original_bounding_box=payload["boundingBox"]
 
     def get_signal_analyzer(self): return PeakfinderSignalAnalyzer()
@@ -294,7 +294,7 @@ class HandPronationSupinationTask(BaseTask):
 
     def extract_landmarks(self):
         total_started=time.perf_counter(); screening=None
-        if self.ps_method != "wilor":
+        if self.ps_method == "mediapipe":
             self._progress(5,"Trying fast MediaPipe 3-D hand tracking")
             screening_started=time.perf_counter()
             screening=screen_mediapipe_world_landmarks(
@@ -373,7 +373,7 @@ class HandPronationSupinationTask(BaseTask):
         self._raw_landmarks21 = raw.copy()
         self._angles=relative.tolist()
         self._progress(98,"Finalizing P/S signal")
-        self._pipeline={"version":PS_SEARCH_VERSION,"engine":"yolo_wilor","requires_verification":not quality["pass"] or repaired_angle,"roi_mode":"dynamic" if direct_dynamic or rerun else "fixed","dynamic_rerun":rerun,"fixed_to_typical_crop_ratio":ratio,"localization_fps":12.,"track_coverage":coverage,"localization":self._localization,"quality":quality,"temporal_refiner":temporal,"branch_repair":branch_repair,"cross_crop_repair":cross_crop,"review":{"original_relative_angle":original_relative.tolist(),"final_relative_angle":relative.tolist(),"fps":self.video_fps,"start_frame":self.task_start_frame_idx,"angle_method":quality["angle_method"],"reference_landmarks":{"geometry":{"longitudinal":[0,9],"across_palm":[17,5]},"palm_normal":{"plane":[0,1,7],"facing_hint":[4,20]}},"status":"automatic_repair_requires_review" if repaired_angle else ("review_required" if not quality["pass"] else "provisional")},"hand_detector":_hand_model_path(),"screening":{key:value for key,value in screening.items() if key not in {"raw","projected","corrected","final","diagnostics"}} if screening else {"skipped":True,"reason":"WiLoR explicitly requested"},"timing":{"localization_seconds":round(localization_seconds,3),"initial_wilor_seconds":round(initial_inference_seconds,3),"dynamic_rerun_seconds":round(rerun_seconds,3),"cross_crop_seconds":round(cross_crop_seconds,3),"total_seconds":round(time.perf_counter()-total_started,3)}}
+        self._pipeline={"version":PS_SEARCH_VERSION,"engine":"yolo_wilor","requires_verification":not quality["pass"] or repaired_angle,"roi_mode":"dynamic" if direct_dynamic or rerun else "fixed","dynamic_rerun":rerun,"fixed_to_typical_crop_ratio":ratio,"localization_fps":12.,"track_coverage":coverage,"localization":self._localization,"quality":quality,"temporal_refiner":temporal,"branch_repair":branch_repair,"cross_crop_repair":cross_crop,"review":{"original_relative_angle":original_relative.tolist(),"final_relative_angle":relative.tolist(),"fps":self.video_fps,"start_frame":self.task_start_frame_idx,"angle_method":quality["angle_method"],"reference_landmarks":{"geometry":{"longitudinal":[0,9],"across_palm":[17,5]},"palm_normal":{"plane":[0,1,7],"facing_hint":[4,20]}},"status":"automatic_repair_requires_review" if repaired_angle else ("review_required" if not quality["pass"] else "provisional")},"hand_detector":_hand_model_path(),"screening":{key:value for key,value in screening.items() if key not in {"raw","projected","corrected","final","diagnostics"}} if screening else {"skipped":True,"reason":"WiLoR selected without MediaPipe screening"},"timing":{"localization_seconds":round(localization_seconds,3),"initial_wilor_seconds":round(initial_inference_seconds,3),"dynamic_rerun_seconds":round(rerun_seconds,3),"cross_crop_seconds":round(cross_crop_seconds,3),"total_seconds":round(time.perf_counter()-total_started,3)}}
         return self._format_output(corrected,projected)
 
     def _format_output(self,corrected,projected):

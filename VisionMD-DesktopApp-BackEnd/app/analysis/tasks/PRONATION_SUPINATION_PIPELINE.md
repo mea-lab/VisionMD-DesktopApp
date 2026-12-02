@@ -1,22 +1,17 @@
 # Pronation/supination pipeline
 
 VisionMD's pronation/supination task is a sequence pipeline, not a collection
-of independent frame predictions. In the default `auto` mode its path is:
+of independent frame predictions. The default is direct YOLO + WiLoR.
+Saved tasks with the former `auto` setting also start with WiLoR.
 
 1. **Person selection.** The user-selected VisionMD subject rectangle limits
    the initial hand search and anchors the pose track during wrist-guided
    recovery. The pose track follows the selected participant.
-2. **Fast MediaPipe screen.** MediaPipe Hand Landmarker estimates 21 world
-   landmarks at the source frame rate inside that rectangle. This result is
-   accepted only with at least 95% coverage, low landmark/angle discontinuity,
-   plausible range, and a passing deterministic trajectory check. Accepted
-   results are explicitly marked provisional and `requires_verification`; they
-   receive a review quality badge rather than being presented as validated.
-3. **Automatic WiLoR fallback.** If any screen gate fails, the request
-   continues automatically through the more expensive production path below.
-   Users can also select `wilor` mode directly or click **Reanalyze with WiLoR**
-   on a provisional result.
-4. **Sparse YOLO localization.** The custom left/right hand model is sampled
+2. **Optional MediaPipe screen.** Select MediaPipe explicitly to run the hand
+   landmarker before WiLoR. Accepted MediaPipe results remain provisional and
+   require visual verification. A rejected screen falls through to WiLoR.
+   Existing provisional results can still be reanalyzed with WiLoR.
+3. **Sparse YOLO localization.** The custom left/right hand model is sampled
    at 12 Hz. Detections are associated one-to-one between sampled frames and
    the sustained track with the most normalized motion is selected. If the
    expanded searches and bounded track recovery fail, the bundled YOLO pose
@@ -24,27 +19,27 @@ of independent frame predictions. In the default `auto` mode its path is:
    association, and missing samples with a confident wrist get a second
    search in a wrist-centered crop. The recovered boxes go through the same
    localization gate and WiLoR angle quality checks.
-5. **Adaptive ROI selection.** Detection boxes are interpolated to every video
+4. **Adaptive ROI selection.** Detection boxes are interpolated to every video
    frame. A robust fixed square is preferred when it remains compact (fixed
    side / typical dynamic side <= 1.7). Wide trajectories start with dynamic
    boxes. A fixed run that fails severe trajectory checks is rerun dynamically.
-6. **Batched WiLoR.** One WiLoR instance and one YOLO instance are reused by
+5. **Batched WiLoR.** One WiLoR instance and one YOLO instance are reused by
    the Django worker. WiLoR receives YOLO boxes directly and estimates all 21
    hand landmarks in 3-D, plus their 2-D projection for visualization.
-7. **Landmark temporal decoding.** Each frame has the raw WiLoR hypothesis and
+6. **Landmark temporal decoding.** Each frame has the raw WiLoR hypothesis and
    its rigid 180-degree alternative about the wrist-to-middle-MCP axis. A
    Viterbi decoder selects a smooth sequence. A branch may change only near a
    large raw circular-angle step, and corrected intervals must have plausible
    entry and exit boundaries. This avoids turning a one-sided offset into a
    permanent winding error.
-8. **Angle estimation and repair.** Geometry and palm-normal angle candidates
+7. **Angle estimation and repair.** Geometry and palm-normal angle candidates
    are scored; the safer sequence is selected. Only bounded short flip
    intervals are repaired. Low-confidence angle samples are replaced only when
    landmark quality supplies independent evidence.
-9. **Zero-phase smoothing.** A fourth-order Butterworth low-pass filter uses a
+8. **Zero-phase smoothing.** A fourth-order Butterworth low-pass filter uses a
    requested 10 Hz cutoff (automatically bounded below Nyquist) and forward /
    backward filtering, so it does not introduce a time shift.
-10. **VisionMD cache and plots.** Four 3-D points (wrist, index MCP, middle MCP,
+9. **VisionMD cache and plots.** Four 3-D points (wrist, index MCP, middle MCP,
    pinky MCP) and the finalized relative angle are cached per frame. All 21
    projected 2-D points are returned for video overlays. Storing the angle in
    the essential landmark record lets subrange and cycle edits reproduce the
