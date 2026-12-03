@@ -13,9 +13,9 @@ only) next to a re-run, and whether the selected subject changed.
 RBD_CON, otherwise clinic) for a results folder that mixes groups.
 --extra-flags adds review flags from a CSV (video_name, task, reason; several
 rows per clip allowed).  Finger-tapping / hand-movement results (FT_*/HM_*
-folders) are read only from --hand-results folders and shown only for clips
-listed in --extra-flags, e.g. clips whose batch hand differs from a
-hand-validated export.
+folders) are read only from --hand-results folders, and only clips that are
+flagged now are shown: flagged by the batch, listed in --extra-flags (e.g.
+batch hand differs from a hand-validated export), or failed.
 """
 import argparse
 import csv
@@ -94,7 +94,10 @@ def scan():
                         cand = c.get("movement") or {}
                 task = m.get("task") or tdir
                 extra = STATE["extra_flags"].get((vname, task), [])
-                if HAND_DIR_RE.match(tdir) and not extra:
+                # Hand clips: only those flagged now (by the batch itself, by
+                # --extra-flags, or because the analysis failed).
+                if HAND_DIR_RE.match(tdir) and not (extra or m.get("needs_review")
+                                                    or m.get("status") == "failed"):
                     continue
                 prev = previous_for(vname, task, sel) if STATE["previous"] else None
                 if prev and prev.get("group"):
@@ -398,8 +401,6 @@ def main():
         load_previous(a.previous_decisions)
     STATE["roots"] = [os.path.abspath(r) for r in a.results_dirs]
     STATE["hand_roots"] = [os.path.abspath(r) for r in a.hand_results]
-    if STATE["hand_roots"] and not a.extra_flags:
-        ap.error("--hand-results needs --extra-flags (only flagged hand clips are shown)")
     STATE["decisions_path"] = os.path.abspath(a.decisions)
     for r in STATE["roots"] + STATE["hand_roots"]:
         if not os.path.isdir(r):

@@ -89,8 +89,8 @@ def test_batch_exports_only_the_selected_result(tmp_path, monkeypatch):
     output_dir.mkdir()
     (output_dir / "sample_candidate_001_finger_tap_right.json").write_text("legacy")
     candidates = [
-        {"candidate_id": "candidate_001", "bbox_xyxy": [0, 0, 10, 10]},
-        {"candidate_id": "candidate_002", "bbox_xyxy": [10, 0, 20, 10]},
+        {"candidate_id": "candidate_001", "bbox_xyxy": [0, 0, 10, 10], "mean_confidence": .9, "coverage": 1.0},
+        {"candidate_id": "candidate_002", "bbox_xyxy": [10, 0, 20, 10], "mean_confidence": .9, "coverage": 1.0},
     ]
     info = {"fps": 30.0, "duration": 1.0, "frame_count": 30,
             "width": 20, "height": 10, "rotation": 0,
@@ -103,6 +103,11 @@ def test_batch_exports_only_the_selected_result(tmp_path, monkeypatch):
         "linePlot": {"data": [0, candidate["bbox_xyxy"][0] / 20 + .1, 0],
                      "time": [0, .5, 1]},
         "peaks": {"data": [], "time": []},
+        # Hand tasks rank people by the chosen hand's task movement.
+        "handSelectionQuality": {"chosen": 0, "reason": "largest task movement",
+                                 "chosen_label_agrees": True,
+                                 "hands": [{"movement": candidate["bbox_xyxy"][0] / 10 + .1,
+                                            "coverage": 1.0}]},
     })
     monkeypatch.setattr(batch_analyze, "project_snapshot",
         lambda _video, _info, candidate, *_args: {"selected": candidate["candidate_id"]})
@@ -128,4 +133,5 @@ def test_batch_exports_only_the_selected_result(tmp_path, monkeypatch):
     assert project["selected"] == "candidate_002"
     manifest = json.loads((output_dir / "sample_finger_tap_right_manifest.json").read_text())
     assert manifest["status"] == "completed"
-    assert "candidates" not in manifest
+    assert [c["candidate_id"] for c in manifest["candidates"]] == ["candidate_002", "candidate_001"]
+    assert manifest["needs_review"] is False

@@ -38,6 +38,9 @@ from batch_processing.lower_limb_selection import (
     LOWER_LIMB_TASKS, apply_context_penalties, leg_keypoint_confidence, movement_metrics, selection_score,
     review_reasons, save_selection_overlay,
 )
+from batch_processing.result_flags import (
+    HAND_TASKS, hand_review_reasons, hand_selection_score, hand_task_candidate, jump_reason,
+)
 from app.views.upload_video import (
     normalize_video, get_rotation, _fast_cfr_probe,
     probe_decoded_video_timing,
@@ -270,8 +273,9 @@ def process_video(video, task, model, args, output_dir):
         settings.MEDIA_ROOT=temporary
         analysis_video=prepare_analysis_video(video,Path(temporary))
         info=discover(analysis_video,model,args.sample_fps,args.device,args.imgsz,args.conf,args.min_coverage,args.padding,task=="gait"); entries=[]
-        lower_limb=task in LOWER_LIMB_TASKS
+        lower_limb=task in LOWER_LIMB_TASKS; hand=task in HAND_TASKS
         for candidate in info["candidates"]:
+            if hand: candidate=hand_task_candidate(candidate)
             entry={"candidate":candidate}
             try:
                 result=analyze(analysis_video,info,candidate,task,args.height_cm,norm_strategy,Path(temporary))
@@ -283,6 +287,8 @@ def process_video(video, task, model, args, output_dir):
                 if lower_limb:
                     entry["movement"]=movement_metrics(result,task,info["fps"])
                     score=entry["movement"]["selection_score"]=selection_score(entry["movement"],candidate)
+                if hand:
+                    score=hand_selection_score(result,candidate)
                 entry.update(result=result,status="accepted",quality_score=score,quality=metrics)
             except Exception as exc: entry.update(status="discarded",reason=str(exc))
             entries.append(entry)
@@ -308,8 +314,17 @@ def process_video(video, task, model, args, output_dir):
                 "result_json":str(output),"project_json":str(project_output),
                 **companions,"analysis_quality":result["analysisQuality"]["status"],
                 "video_metadata":video_meta}
+            if hand:
+                reasons=hand_review_reasons(task,selected,accepted[1] if len(accepted)>1 else None,info)
+                manifest.update(selected_candidate=candidate["candidate_id"],
+                    selection_method="hand movement x person confidence (result_flags.py)",
+                    needs_review=bool(reasons),review_reasons=reasons,
+                    hand_selection=result.get("handSelectionQuality"),
+                    candidates=[candidate_summary(e) for e in entries])
             if lower_limb:
                 reasons=review_reasons(task,selected,accepted[1] if len(accepted)>1 else None,info)
+                jump=jump_reason(result,info["height"])
+                if jump: reasons.append(jump)
                 overlay=save_selection_overlay(analysis_video,info,entries,selected,output_dir/f"{stem}_selection.jpg")
                 manifest.update(selected_candidate=candidate["candidate_id"],
                     selection_method="movement_score (lower_limb_selection.py)",

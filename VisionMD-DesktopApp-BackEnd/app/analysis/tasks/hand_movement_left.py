@@ -13,7 +13,7 @@ import os, uuid, time, json, traceback
 
 from .base_task import BaseTask
 from app.analysis.detectors.mp_hand_detector import HandDetector
-from app.analysis.detectors.hand_identity import HandIdentityTracker
+from app.analysis.detectors.moving_hand import frame_hands, select_moving_hand
 from app.analysis.signal_analyzers.peakfinder_signal_analyzer import PeakfinderSignalAnalyzer
 
 class HandMovementLeftTask(BaseTask):
@@ -211,7 +211,7 @@ class HandMovementLeftTask(BaseTask):
 
     def extract_landmarks(self) -> tuple:
         detector = HandDetector().get_detector()
-        hand_tracker = HandIdentityTracker("Left", reseed_frames=round(0.5 * float(self.video_fps or 30)))
+        hands_per_frame = []
         essential_landmarks = []
         all_landmarks = []
         enlarged_coords = (
@@ -244,28 +244,28 @@ class HandMovementLeftTask(BaseTask):
 
             timestamp = int(current_frame_idx / self.video_fps * 1000)
             detection_result = detector.detect_for_video(image, timestamp)
-
-            hand_index = hand_tracker.select(
-                detection_result, image_data.shape[1], image_data.shape[0]
-            )
-            if hand_index is None:
-                essential_landmarks.append([])
-                all_landmarks.append([])
-            else:
-                hand_landmarks = detection_result.hand_landmarks[hand_index]
-                index_finger = BaseTask.get_landmark_coords(hand_landmarks[HandMovementLeftTask.LANDMARKS["INDEX_FINGER_TIP"]], enlarged_coords, original_coords)
-                middle_finger = BaseTask.get_landmark_coords(hand_landmarks[HandMovementLeftTask.LANDMARKS["MIDDLE_FINGER_TIP"]], enlarged_coords, original_coords)
-                ring_finger = BaseTask.get_landmark_coords(hand_landmarks[HandMovementLeftTask.LANDMARKS["RING_FINGER_TIP"]], enlarged_coords, original_coords)
-                wrist = BaseTask.get_landmark_coords(hand_landmarks[HandMovementLeftTask.LANDMARKS["WRIST"]], enlarged_coords, original_coords)
-                essential = [index_finger, middle_finger, ring_finger, wrist]
-                all_lms = BaseTask.get_all_landmarks_coord(hand_landmarks, enlarged_coords, original_coords)
-                essential_landmarks.append(essential)
-                all_landmarks.append(all_lms)
+            hands_per_frame.append(frame_hands(
+                detection_result,
+                lambda lms: BaseTask.get_all_landmarks_coord(lms, enlarged_coords, original_coords)))
             current_frame_idx += 1
 
         video.release()
         detector.close()
-        self.hand_selection_quality = hand_tracker.quality()
+        # Keep the hand that performs the task (largest movement); MediaPipe's
+        # left/right label only breaks ties.  See detectors/moving_hand.py.
+        LM = HandMovementLeftTask.LANDMARKS
+        chosen, self.hand_selection_quality = select_moving_hand(
+            hands_per_frame, "Left",
+            lambda p: sum(math.dist(p[LM[k]][:2], p[LM['WRIST']][:2]) for k in ('INDEX_FINGER_TIP', 'MIDDLE_FINGER_TIP', 'RING_FINGER_TIP')) / 3.0,
+            fps=float(self.video_fps or 30))
+        for hands, index in zip(hands_per_frame, chosen):
+            if index is None:
+                essential_landmarks.append([])
+                all_landmarks.append([])
+            else:
+                points = hands[index][0]
+                essential_landmarks.append([list(points[LM[k]][:2]) for k in ('INDEX_FINGER_TIP', 'MIDDLE_FINGER_TIP', 'RING_FINGER_TIP', 'WRIST')])
+                all_landmarks.append(points)
 
         self.check_landmark_gaps(essential_landmarks, "hand movement left")
         
