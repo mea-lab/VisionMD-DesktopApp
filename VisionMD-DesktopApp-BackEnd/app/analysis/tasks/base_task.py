@@ -543,6 +543,22 @@ class BaseTask(ABC):
         return filled
 
     @staticmethod
+    def enlarge_bounding_box(box, frame_width, frame_height, margin=0.125):
+        """Pad the subject box by ``margin`` of its size on every side, clipped to
+        the frame.
+
+        The previous formula took the width/height limit from the *original*
+        x/y but placed the box at the *enlarged* x/y, so a box reaching the
+        bottom or right of the frame lost up to 12.5 % of its size on that side;
+        for leg agility and toe tapping that is where the feet are.
+        """
+        x1 = max(0, int(box['x'] - box['width'] * margin))
+        y1 = max(0, int(box['y'] - box['height'] * margin))
+        x2 = min(int(frame_width), int(math.ceil(box['x'] + box['width'] * (1 + margin))))
+        y2 = min(int(frame_height), int(math.ceil(box['y'] + box['height'] * (1 + margin))))
+        return {'x': x1, 'y': y1, 'width': x2 - x1, 'height': y2 - y1}
+
+    @staticmethod
     def correct_frame_orientation(cv2_frame, rotation):
         rotation_code = {
             90: cv2.ROTATE_90_CLOCKWISE,

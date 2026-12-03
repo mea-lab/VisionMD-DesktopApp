@@ -278,7 +278,7 @@ def process_video(video, task, model, args, output_dir):
                 entry.update(result=result,status="accepted",quality_score=score,quality=metrics)
             except Exception as exc: entry.update(status="discarded",reason=str(exc))
             entries.append(entry)
-        if lower_limb: apply_context_penalties(entries,info)
+        if lower_limb: apply_context_penalties(entries,info,task,analysis_video)
         entries.sort(key=lambda x:x.get("quality_score",-1),reverse=True)
         accepted=[entry for entry in entries if entry.get("status")=="accepted"]
         # Remove candidate-specific artifacts made by older versions

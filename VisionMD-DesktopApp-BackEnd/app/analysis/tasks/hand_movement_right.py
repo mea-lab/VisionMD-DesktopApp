@@ -167,12 +167,7 @@ class HandMovementRightTask(BaseTask):
 
         # Prepare bounding box data
         original_bounding_box = json_data['boundingBox']
-        enlarged_bounding_box = {
-            'x': int(max(0, original_bounding_box['x'] - original_bounding_box['width'] * 0.125)),
-            'y': int(max(0, original_bounding_box['y'] - original_bounding_box['height'] * 0.125)),
-            'width': int(min(video_width - original_bounding_box['x'], original_bounding_box['width'] * 1.25)),
-            'height': int(min(video_height - original_bounding_box['y'], original_bounding_box['height'] * 1.25)),
-        }
+        enlarged_bounding_box = BaseTask.enlarge_bounding_box(original_bounding_box, video_width, video_height)
 
         self.video_id = video_id
         self.video_fps = video_fps

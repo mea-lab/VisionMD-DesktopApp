@@ -5,6 +5,12 @@ Read-only over the batch result folders; writes only the decisions CSV.
 Binds to 127.0.0.1 only. Stdlib only.
 
     review_server.py RESULTS_DIR [RESULTS_DIR ...] --decisions PATH.csv [--port 8777]
+        [--previous-decisions OLD.csv] [--groups-by-name]
+
+--previous-decisions shows an earlier review of the same video/task (read
+only) next to a re-run, and whether the selected subject changed.
+--groups-by-name labels groups from the video name (VNDB_*, PPB_CON*/RBD ->
+RBD_CON, otherwise clinic) for a results folder that mixes groups.
 """
 import argparse
 import csv
@@ -28,7 +34,8 @@ RADAR_KEYS = ["MeanAmplitude", "MeanSpeed", "Frequency", "CVCycleDuration",
 VALID = ("good", "bad", "unsure")
 TASK_DIR_RE = re.compile(r"^(LA|TT)_")
 
-STATE = {"roots": [], "decisions_path": None, "decisions": {}, "items": {}}
+STATE = {"roots": [], "decisions_path": None, "decisions": {}, "items": {},
+         "previous": {}, "groups_by_name": False}
 LOCK = threading.Lock()
 
 
@@ -78,8 +85,14 @@ def scan():
                 for c in m.get("candidates") or []:
                     if isinstance(c, dict) and c.get("candidate_id") == sel:
                         cand = c.get("movement") or {}
+                task = m.get("task") or tdir
+                prev = previous_for(vname, task, sel) if STATE["previous"] else None
+                if prev and prev.get("group"):
+                    group = prev["group"]
+                elif STATE["groups_by_name"]:
+                    group = group_from_name(vname)
                 items[iid] = {
-                    "id": iid, "group": group, "video_name": vname,
+                    "id": iid, "group": group, "previous": prev, "video_name": vname,
                     "task": m.get("task") or tdir, "task_dir": tdir,
                     "status": m.get("status") or "unknown",
                     "reason": m.get("reason"),
@@ -93,6 +106,33 @@ def scan():
                     "_meta": m.get("video_metadata") or {},
                 }
     STATE["items"] = items
+
+
+def group_from_name(video_name):
+    if video_name.startswith("VNDB_"):
+        return "VNDB"
+    if video_name.startswith(("PPB_CON", "RBD")):
+        return "RBD_CON"
+    return "clinic"
+
+
+def load_previous(path):
+    out = {}
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            out[(r.get("video_name", ""), r.get("task", ""))] = r
+    STATE["previous"] = out
+
+
+def previous_for(video_name, task, selected):
+    r = STATE["previous"].get((video_name, task))
+    if not r:
+        return None
+    old = load_json(r.get("manifest_path") or "") if r.get("manifest_path") else None
+    old_sel = old.get("selected_candidate") if isinstance(old, dict) else None
+    return {"decision": r.get("decision"), "note": r.get("note") or "",
+            "group": r.get("group"),
+            "pick_changed": None if old_sel is None else old_sel != selected}
 
 
 def dkey(group, video, task):
@@ -326,7 +366,14 @@ def main():
     ap.add_argument("results_dirs", nargs="+")
     ap.add_argument("--decisions", required=True)
     ap.add_argument("--port", type=int, default=8777)
+    ap.add_argument("--previous-decisions")
+    ap.add_argument("--groups-by-name", action="store_true")
     a = ap.parse_args()
+    STATE["groups_by_name"] = a.groups_by_name
+    if a.previous_decisions:
+        if os.path.abspath(a.previous_decisions) == os.path.abspath(a.decisions):
+            ap.error("--previous-decisions must differ from --decisions")
+        load_previous(a.previous_decisions)
     STATE["roots"] = [os.path.abspath(r) for r in a.results_dirs]
     STATE["decisions_path"] = os.path.abspath(a.decisions)
     for r in STATE["roots"]:

@@ -164,3 +164,15 @@ def test_v2_leg_agility_cycles_match_lifts_end_to_end():
     peak_phases = [(t * LIFT_HZ) % 1.0 for t in out["peaks"]["time"]]
     assert all(abs(p - 0.25) < 0.1 for p in peak_phases)
     assert features["MeanAmplitude"] == pytest.approx(80 / 200, rel=0.2)
+
+
+def test_enlarged_box_keeps_feet_at_frame_bottom():
+    from app.analysis.tasks.base_task import BaseTask; enlarge_bounding_box = BaseTask.enlarge_bounding_box
+    # Person box touching the bottom and right of a 1920x1080 frame.
+    box = {'x': 1500, 'y': 113, 'width': 420, 'height': 967}
+    e = enlarge_bounding_box(box, 1920, 1080)
+    assert e['x'] + e['width'] == 1920 and e['y'] + e['height'] == 1080
+    assert e['x'] <= box['x'] and e['y'] <= box['y']
+    # Box well inside the frame gets the full 12.5 % margin on every side.
+    e = enlarge_bounding_box({'x': 400, 'y': 200, 'width': 400, 'height': 400}, 1920, 1080)
+    assert e == {'x': 350, 'y': 150, 'width': 500, 'height': 500}

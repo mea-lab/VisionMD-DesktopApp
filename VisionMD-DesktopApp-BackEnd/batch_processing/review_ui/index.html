@@ -46,6 +46,8 @@ textarea{width:100%;height:80px}
     <select id="fDec"><option value="">any decision</option><option value="none">undecided</option><option>good</option><option>bad</option><option>unsure</option></select>
     <label><input type="checkbox" id="fFlag">flagged only</label>
     <label><input type="checkbox" id="fUnrev">unreviewed only</label>
+    <label><input type="checkbox" id="fPrev">previously reviewed</label>
+    <label><input type="checkbox" id="fPick">subject changed</label>
     <input id="fSearch" placeholder="search name" style="grid-column:span 2">
   </div>
   <div style="display:flex;justify-content:space-between;align-items:center"><span id="prog"></span><button id="refresh">Refresh</button></div>
@@ -83,9 +85,9 @@ async function loadList(keep){
 function fillSel(id,vals,all){const s=$(id),v=s.value;s.innerHTML='<option value="">'+all+'</option>'+vals.map(x=>`<option>${esc(x)}</option>`).join('');s.value=v}
 function applyFilter(){
   const g=$('fGroup').value,t=$('fTask').value,st=$('fStatus').value,d=$('fDec').value,
-    fl=$('fFlag').checked,ur=$('fUnrev').checked,q=$('fSearch').value.toLowerCase();
+    fl=$('fFlag').checked,ur=$('fUnrev').checked,pv=$('fPrev').checked,pk=$('fPick').checked,q=$('fSearch').value.toLowerCase();
   VIEW=ITEMS.filter(i=>(!g||i.group===g)&&(!t||i.task===t)&&(!st||i.status===st)&&
-    (!d||(d==='none'?!i.decision:i.decision===d))&&(!fl||i.needs_review)&&(!ur||!i.decision)&&
+    (!d||(d==='none'?!i.decision:i.decision===d))&&(!fl||i.needs_review)&&(!ur||!i.decision)&&(!pv||i.previous)&&(!pk||(i.previous&&i.previous.pick_changed))&&
     (!q||i.video_name.toLowerCase().includes(q)));
   VIEW.sort((a,b)=>(b.needs_review-a.needs_review)||a.video_name.localeCompare(b.video_name)||a.task.localeCompare(b.task));
   renderList();
@@ -96,11 +98,12 @@ function renderList(){
   $('list').innerHTML=VIEW.map(i=>`<div class="row${CUR&&CUR.id===i.id?' sel':''}" data-id="${i.id}">
     <span class="nm">${esc(i.video_name)}</span><span class="badge b-grp">${esc(i.group)}</span><span class="badge">${esc(i.task)}</span>
     ${i.needs_review?'<span class="badge b-flag">flagged</span>':''}${i.status!=='completed'?'<span class="badge b-fail">'+esc(i.status)+'</span>':''}
+    ${i.previous&&i.previous.decision?`<span class="badge" title="previous review">was ${esc(i.previous.decision)}</span>`:''}${i.previous&&i.previous.pick_changed?'<span class="badge b-flag">subject changed</span>':''}
     ${i.decision?`<span class="badge b-${i.decision}">${i.decision}</span>`:''}</div>`).join('');
   const s=document.querySelector('.row.sel');if(s)s.scrollIntoView({block:'nearest'});
 }
 $('list').onclick=e=>{const r=e.target.closest('.row');if(r)select(r.dataset.id)};
-['fGroup','fTask','fStatus','fDec','fFlag','fUnrev'].forEach(id=>$(id).onchange=applyFilter);
+['fGroup','fTask','fStatus','fDec','fFlag','fUnrev','fPrev','fPick'].forEach(id=>$(id).onchange=applyFilter);
 $('fSearch').oninput=applyFilter;
 $('refresh').onclick=()=>loadList();
 
@@ -121,6 +124,7 @@ function renderSide(){
   h+=i.needs_review&&i.review_reasons.length?`<div class="flags"><b>Review flags</b><ul style="margin:4px 0 0 16px;padding:0">${i.review_reasons.map(r=>'<li>'+esc(r)+'</li>').join('')}</ul></div>`
     :i.needs_review?'<div class="flags"><b>Flagged for review</b></div>':'<div class="flags none">No review flags</div>';
   if(!i.has_video)h+='<div class="fail">Video file not found on disk</div>';
+  if(i.previous)h+=`<div class="flags"><b>Previous review: ${esc(i.previous.decision||'-')}</b>${i.previous.pick_changed?' &middot; <b>subject changed</b>':''}${i.previous.note?'<br>'+esc(i.previous.note):''}</div>`;
   const m=i.movement||{};
   h+=`<h4>Movement (selected subject)</h4><table>${['movement_score','amplitude','periodicity','selectivity'].map(k=>`<tr><td>${k}</td><td>${fmt(m[k])}</td></tr>`).join('')}</table>`;
   h+='<h4>Features</h4>';

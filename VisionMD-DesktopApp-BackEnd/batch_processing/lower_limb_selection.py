@@ -149,24 +149,113 @@ def touches_edge(bbox, width, height):
 EDGE_PENALTY = 0.01
 
 
-def apply_context_penalties(entries, info):
-    """Down-weight a candidate whose box touches the left/right frame edge
-    when another accepted candidate is fully inside the frame with visible
-    legs (an examiner partly in view at the edge beat the centred patient in
-    4 of 1,183 full-run videos; 0.1 was not enough for one of them).
-    Updates quality_score in place."""
+LEG_CONF_EXCLUDE = 0.001
+DUPLICATE_CORR = 0.7           # |correlation| above which two candidates move as one
+DUPLICATE_PENALTY = 0.01
+DUPLICATE_MAX_LAG_S = 0.3
+
+
+def _band_signals(result, key, fps):
+    """Band-passed target-movement signals of both legs for one candidate."""
+    task = "leg_agility" if key.startswith("leg_agility") else "toe_tapping"
+    P = _poses(result)
+    if len(P) < 10 or np.isnan(P).all():
+        return []
+    out = []
+    for side in ("LEFT", "RIGHT"):
+        sig = _target_signal(P, task, side)
+        if sig is not None and np.isfinite(sig).all():
+            out.append(_band(sig, fps))
+    return out
+
+
+def _max_lagged_corr(a, b, max_lag):
+    n = min(len(a), len(b))
+    a, b = a[:n] - a[:n].mean(), b[:n] - b[:n].mean()
+    best = 0.0
+    for lag in range(-max_lag, max_lag + 1):
+        x, y = (a[lag:], b[:n - lag]) if lag >= 0 else (a[:n + lag], b[-lag:])
+        d = float(np.linalg.norm(x) * np.linalg.norm(y))
+        if len(x) > 10 and d > 0:
+            best = max(best, abs(float(np.dot(x, y)) / d))
+    return best
+
+
+def sharpness(video, bbox, frame_count, samples=5):
+    """Median variance of the Laplacian inside the box over a few frames.
+    A reflection in glass or a screen is a softer, lower-contrast copy of the
+    person it reflects."""
+    import cv2
+    x1, y1, x2, y2 = (int(v) for v in bbox)
+    cap = cv2.VideoCapture(str(video))
+    vals = []
+    for k in range(samples):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int((k + 0.5) * frame_count / samples))
+        ok, frame = cap.read()
+        if not ok:
+            continue
+        crop = cv2.cvtColor(frame[max(0, y1):y2, max(0, x1):x2], cv2.COLOR_BGR2GRAY)
+        if crop.size:
+            vals.append(float(cv2.Laplacian(crop, cv2.CV_64F).var()))
+    cap.release()
+    return float(np.median(vals)) if vals else 0.0
+
+
+def _penalise(e, factor, flag):
+    e["quality_score"] = round(e["quality_score"] * factor, 9)
+    e["movement"]["selection_score"] = e["quality_score"]
+    e["movement"][flag] = True
+
+
+def apply_context_penalties(entries, info, key=None, video=None):
+    """Context rules that need all candidates of a video.  Updates
+    quality_score in place.
+
+    1. Low YOLO leg confidence: when another accepted candidate has visible
+       legs, a candidate whose knees/ankles YOLO barely sees (a framed
+       picture, a sliver of a person) is effectively excluded.
+    2. Edge box: down-weighted when another accepted candidate is fully
+       inside the frame with visible legs (an examiner partly in view).
+    3. Duplicates: two candidates whose leg signals are strongly correlated
+       are the same movement seen twice (the patient and a reflection in
+       glass or a screen).  The sharper image is kept; the softer one is
+       down-weighted and marked ``duplicate_of``.
+    """
     accepted = [e for e in entries if e.get("status") == "accepted" and e.get("movement")]
-    good_inside = {
-        id(e) for e in accepted
-        if not touches_edge(e["candidate"]["bbox_xyxy"], info["width"], info["height"])
-        and (e["candidate"].get("leg_keypoint_conf") or 0) >= MIN_LEG_KEYPOINT_CONF
-    }
+    legs_ok = lambda e: (e["candidate"].get("leg_keypoint_conf") or 0) >= MIN_LEG_KEYPOINT_CONF  # noqa: E731
+    inside = lambda e: not touches_edge(e["candidate"]["bbox_xyxy"], info["width"], info["height"])  # noqa: E731
+
+    if any(legs_ok(e) for e in accepted):
+        for e in accepted:
+            if not legs_ok(e):
+                _penalise(e, LEG_CONF_EXCLUDE, "leg_conf_excluded")
+
+    good_inside = {id(e) for e in accepted if inside(e) and legs_ok(e)}
     for e in accepted:
-        if touches_edge(e["candidate"]["bbox_xyxy"], info["width"], info["height"]) \
-                and any(i != id(e) for i in good_inside):
-            e["quality_score"] = round(e["quality_score"] * EDGE_PENALTY, 6)
-            e["movement"]["selection_score"] = e["quality_score"]
-            e["movement"]["edge_penalty"] = True
+        if not inside(e) and any(i != id(e) for i in good_inside):
+            _penalise(e, EDGE_PENALTY, "edge_penalty")
+
+    if key is None or video is None or len(accepted) < 2:
+        return
+    fps = info["fps"]
+    sigs = {id(e): _band_signals(e["result"], key, fps) for e in accepted}
+    lag = int(round(DUPLICATE_MAX_LAG_S * fps))
+    for i, a in enumerate(accepted):
+        for b in accepted[i + 1:]:
+            if not sigs[id(a)] or not sigs[id(b)]:
+                continue
+            r = max(_max_lagged_corr(x, y, lag) for x in sigs[id(a)] for y in sigs[id(b)])
+            if r < DUPLICATE_CORR:
+                continue
+            for e in (a, b):
+                if "sharpness" not in e["movement"]:
+                    e["movement"]["sharpness"] = round(sharpness(video, e["candidate"]["bbox_xyxy"], info["frame_count"]), 2)
+            keep, drop = (a, b) if a["movement"]["sharpness"] >= b["movement"]["sharpness"] else (b, a)
+            if not drop["movement"].get("duplicate_of"):
+                _penalise(drop, DUPLICATE_PENALTY, "duplicate_penalty")
+                drop["movement"]["duplicate_of"] = keep["candidate"]["candidate_id"]
+                drop["movement"]["duplicate_corr"] = round(r, 3)
+                keep["movement"]["has_duplicate"] = drop["candidate"]["candidate_id"]
 
 
 def leg_keypoint_confidence(observations):
@@ -199,6 +288,9 @@ def review_reasons(key, selected, runner_up, info):
     conf = c.get("leg_keypoint_conf")
     if conf is not None and conf < MIN_LEG_KEYPOINT_CONF:
         reasons.append(f"low YOLO knee/ankle confidence ({conf})")
+    if m.get("has_duplicate"):
+        reasons.append(f"{m['has_duplicate']} moves in sync with the selected person "
+                       "(reflection?); kept the sharper image")
     return reasons
 
 
