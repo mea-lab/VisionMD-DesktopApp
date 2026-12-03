@@ -34,6 +34,10 @@ from app.analysis.analysis_quality import assess_analysis_quality
 from app.analysis.model_registry import reset_yolo_runtime
 from app.analysis.torch_device import preferred_device, run_with_device_fallback
 from batch_processing.export_results import export_companions
+from batch_processing.lower_limb_selection import (
+    LOWER_LIMB_TASKS, leg_keypoint_confidence, movement_metrics,
+    review_reasons, save_selection_overlay,
+)
 from app.views.upload_video import (
     normalize_video, get_rotation,
     probe_decoded_video_timing,
@@ -136,6 +140,7 @@ def discover(video, model, sample_fps, device, imgsz, conf, min_coverage, paddin
         if coverage < min_coverage:
             continue
         candidate={"candidate_id":f"candidate_{n:03d}","bbox_xyxy":static_box(track["observations"],width,height,padding),"coverage":round(coverage,4),"mean_confidence":round(float(np.mean([x["confidence"] for x in track["observations"]])),4)}
+        candidate["leg_keypoint_conf"]=leg_keypoint_confidence(track["observations"])
         if gait_visibility:
             observations=track["observations"]
             observed_frames=np.array([o["frame"] for o in observations])
@@ -185,7 +190,7 @@ def analyze(video, info, candidate, key, height_cm, norm_strategy, root):
     return result
 
 def quality(result):
-    radar=result.get("radarTable",{}); candidates=[]
+    radar=result.get("radarTable") or {}; candidates=[]  # None when no complete cycles were found
     line=result.get("linePlot",{})
     if isinstance(line,dict): candidates.append(line.get("data",[]))
     signals=result.get("signals",{})
@@ -223,60 +228,132 @@ def project_snapshot(video, info, candidate, key, norm_strategy, result):
             "data":{"fps":info["fps"],"persons":persons,
                     "boundingBoxes":bounding_boxes,"tasks":[task]}}
 
-def main():
-    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument("source",type=Path); parser.add_argument("--task",choices=TASKS,required=True); parser.add_argument("--weights",type=Path,required=True); parser.add_argument("--output-dir",type=Path,required=True); parser.add_argument("--height-cm",type=float); parser.add_argument("--norm-strategy",help="Override the task default normalization"); parser.add_argument("--sample-fps",type=float,default=2.); parser.add_argument("--device",default="auto",help="Torch device: auto, cpu, cuda, cuda:N, or mps"); parser.add_argument("--imgsz",type=int,default=960); parser.add_argument("--conf",type=float,default=.25); parser.add_argument("--min-coverage",type=float,default=.20); parser.add_argument("--padding",type=float,default=.12)
-    args=parser.parse_args(); videos=[args.source] if args.source.is_file() else sorted(p for p in args.source.iterdir() if p.suffix.lower() in VIDEO_SUFFIXES)
-    if not videos: parser.error("No supported videos found");
-    if args.sample_fps<=0: parser.error("--sample-fps must be positive")
-    args.output_dir.mkdir(parents=True,exist_ok=True); model=YOLO(str(args.weights)); original_root=settings.MEDIA_ROOT
-    norm_strategy=args.norm_strategy or DEFAULT_NORM_STRATEGY.get(args.task,"INDEXSIZE")
+TASK_CODES={("LA","L"):"leg_agility_left",("LA","R"):"leg_agility_right",
+            ("TT","L"):"toe_tapping_left",("TT","R"):"toe_tapping_right",
+            ("FT","L"):"finger_tap_left",("FT","R"):"finger_tap_right",
+            ("HM","L"):"hand_movement_left",("HM","R"):"hand_movement_right"}
+TASK_FOLDER={task:f"{code}_{side}" for (code,side),task in TASK_CODES.items()}
+
+def infer_task(video):
+    """Task from a file name such as 001-031_Visit2_TT_R.mp4 (``auto`` mode)."""
+    import re
+    match=re.search(r"_(LA|TT|FT|HM)_([LR])(?:_|$)",video.stem)
+    return TASK_CODES.get(match.groups()) if match else None
+
+def candidate_summary(entry):
+    c=entry.get("candidate") or {}
+    return {"candidate_id":c.get("candidate_id"),"bbox_xyxy":c.get("bbox_xyxy"),
+            "coverage":c.get("coverage"),"mean_confidence":c.get("mean_confidence"),
+            "leg_keypoint_conf":c.get("leg_keypoint_conf"),"status":entry.get("status"),
+            "reason":entry.get("reason"),"quality_score":entry.get("quality_score"),
+            "movement":entry.get("movement")}
+
+def process_video(video, task, model, args, output_dir):
+    norm_strategy=args.norm_strategy or DEFAULT_NORM_STRATEGY.get(task,"INDEXSIZE")
+    stem=f"{video.stem}_{task}"
+    manifest_path=output_dir/f"{stem}_manifest.json"
+    if args.resume and manifest_path.exists():
+        try:
+            if json.loads(manifest_path.read_text()).get("status")=="completed":
+                print(f"{video.name}: already completed, skipped"); return
+        except json.JSONDecodeError: pass
+    # One workspace per video so normalized copies do not accumulate.
     with tempfile.TemporaryDirectory(prefix="visionmd-batch-") as temporary:
         settings.MEDIA_ROOT=temporary
-        try:
-            for video in videos:
-                analysis_video=prepare_analysis_video(video,Path(temporary))
-                info=discover(analysis_video,model,args.sample_fps,args.device,args.imgsz,args.conf,args.min_coverage,args.padding,args.task=="gait"); entries=[]
-                for candidate in info["candidates"]:
-                    entry={}
-                    try:
-                        result=analyze(analysis_video,info,candidate,args.task,args.height_cm,norm_strategy,Path(temporary))
-                        result["analysisQuality"]=assess_analysis_quality(result)
-                        score,metrics=quality(result)
-                        if args.task=="gait":
-                            score=float(sum(segment.get("step_count",0) for segment in result.get("segment_metrics",[])))
-                            metrics["full_person_visible_frames"]=candidate["full_person_visibility"]["eligible_frame_count"]
-                        entry.update(candidate=candidate,result=result,status="accepted",
-                                     quality_score=score,quality=metrics)
-                    except Exception as exc: entry.update(status="discarded",reason=str(exc))
-                    entries.append(entry)
-                entries.sort(key=lambda x:x.get("quality_score",-1),reverse=True)
-                accepted=[entry for entry in entries if entry.get("status")=="accepted"]
-                stem=f"{video.stem}_{args.task}"
-                # Remove candidate-specific artifacts made by older versions
-                # for this exact video/task before writing the selected result.
-                for legacy in args.output_dir.glob(f"{video.stem}_candidate_*_{args.task}*"):
-                    if legacy.is_file(): legacy.unlink()
-                manifest_path=args.output_dir/f"{stem}_manifest.json"
-                if accepted:
-                    selected=accepted[0]; result=selected["result"]; candidate=selected["candidate"]
-                    output=args.output_dir/f"{stem}.json"
-                    output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n")
-                    project_output=args.output_dir/f"{stem}_visionmd_project.json"
-                    snapshot=project_snapshot(video,info,candidate,args.task,norm_strategy,result)
-                    project_output.write_text(json.dumps(snapshot,indent=2,allow_nan=False)+"\n")
-                    companions=export_companions(result,output,fps=info["fps"],
-                        task=TASKS[args.task],video=video.name,candidate=None)
-                    manifest={"video":str(video),"task":args.task,"status":"completed",
-                        "result_json":str(output),"project_json":str(project_output),
-                        **companions,"analysis_quality":result["analysisQuality"]["status"]}
-                    print(f"{video.name}: selected result exported")
-                else:
-                    reasons=[entry.get("reason","Candidate was not accepted") for entry in entries]
-                    manifest={"video":str(video),"task":args.task,"status":"failed",
-                              "reason":"; ".join(reasons) or "No subject candidate was found"}
-                    print(f"{video.name}: no valid result")
-                manifest_path.write_text(json.dumps(manifest,indent=2)+"\n")
-        finally: settings.MEDIA_ROOT=original_root
+        analysis_video=prepare_analysis_video(video,Path(temporary))
+        info=discover(analysis_video,model,args.sample_fps,args.device,args.imgsz,args.conf,args.min_coverage,args.padding,task=="gait"); entries=[]
+        lower_limb=task in LOWER_LIMB_TASKS
+        for candidate in info["candidates"]:
+            entry={"candidate":candidate}
+            try:
+                result=analyze(analysis_video,info,candidate,task,args.height_cm,norm_strategy,Path(temporary))
+                result["analysisQuality"]=assess_analysis_quality(result)
+                score,metrics=quality(result)
+                if task=="gait":
+                    score=float(sum(segment.get("step_count",0) for segment in result.get("segment_metrics",[])))
+                    metrics["full_person_visible_frames"]=candidate["full_person_visibility"]["eligible_frame_count"]
+                if lower_limb:
+                    entry["movement"]=movement_metrics(result,task,info["fps"])
+                    score=entry["movement"]["movement_score"]
+                entry.update(result=result,status="accepted",quality_score=score,quality=metrics)
+            except Exception as exc: entry.update(status="discarded",reason=str(exc))
+            entries.append(entry)
+        entries.sort(key=lambda x:x.get("quality_score",-1),reverse=True)
+        accepted=[entry for entry in entries if entry.get("status")=="accepted"]
+        # Remove candidate-specific artifacts made by older versions
+        # for this exact video/task before writing the selected result.
+        for legacy in output_dir.glob(f"{video.stem}_candidate_*_{task}*"):
+            if legacy.is_file(): legacy.unlink()
+        video_meta={"fps":info["fps"],"width":info["width"],"height":info["height"],
+                    "frame_count":info["frame_count"],"duration":info["duration"],"rotation":info["rotation"]}
+        if accepted:
+            selected=accepted[0]; result=selected["result"]; candidate=selected["candidate"]
+            output=output_dir/f"{stem}.json"
+            output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n")
+            project_output=output_dir/f"{stem}_visionmd_project.json"
+            snapshot=project_snapshot(video,info,candidate,task,norm_strategy,result)
+            project_output.write_text(json.dumps(snapshot,indent=2,allow_nan=False)+"\n")
+            companions=export_companions(result,output,fps=info["fps"],
+                task=TASKS[task],video=video.name,candidate=None)
+            manifest={"video":str(video),"task":task,"status":"completed",
+                "result_json":str(output),"project_json":str(project_output),
+                **companions,"analysis_quality":result["analysisQuality"]["status"],
+                "video_metadata":video_meta}
+            if lower_limb:
+                reasons=review_reasons(task,selected,accepted[1] if len(accepted)>1 else None,info)
+                overlay=save_selection_overlay(analysis_video,info,entries,selected,output_dir/f"{stem}_selection.jpg")
+                manifest.update(selected_candidate=candidate["candidate_id"],
+                    selection_method="movement_score (lower_limb_selection.py)",
+                    needs_review=bool(reasons),review_reasons=reasons,selection_overlay=overlay,
+                    signal_version=result.get("signal_version"),
+                    candidates=[candidate_summary(e) for e in entries])
+            print(f"{video.name}: selected result exported"+(" (needs review)" if manifest.get("needs_review") else ""))
+        else:
+            reasons=[entry.get("reason","Candidate was not accepted") for entry in entries]
+            manifest={"video":str(video),"task":task,"status":"failed",
+                      "reason":"; ".join(reasons) or "No subject candidate was found",
+                      "video_metadata":video_meta,"candidates":[candidate_summary(e) for e in entries]}
+            print(f"{video.name}: no valid result")
+        manifest_path.write_text(json.dumps(manifest,indent=2,default=float)+"\n")
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument("source",type=Path); parser.add_argument("--task",choices=[*TASKS,"auto"],required=True,help="'auto' reads the task from names like <id>_LA_L.mp4 and writes into <output-dir>/<LA_L|TT_R|...>/"); parser.add_argument("--weights",type=Path,required=True); parser.add_argument("--output-dir",type=Path,required=True); parser.add_argument("--height-cm",type=float); parser.add_argument("--norm-strategy",help="Override the task default normalization"); parser.add_argument("--sample-fps",type=float,default=2.); parser.add_argument("--device",default="auto",help="Torch device: auto, cpu, cuda, cuda:N, or mps"); parser.add_argument("--imgsz",type=int,default=960); parser.add_argument("--conf",type=float,default=.25); parser.add_argument("--min-coverage",type=float,default=.20); parser.add_argument("--padding",type=float,default=.12)
+    parser.add_argument("--recursive",action="store_true",help="search sub-folders of SOURCE for videos")
+    parser.add_argument("--only",choices=["LA","TT","FT","HM"],nargs="+",help="with --task auto, restrict to these task codes")
+    parser.add_argument("--list",type=Path,help="text file of video paths to process (overrides SOURCE scanning)")
+    parser.add_argument("--resume",action="store_true",help="skip videos whose manifest says completed")
+    args=parser.parse_args()
+    if args.list:
+        videos=[Path(line.strip()) for line in args.list.read_text().splitlines() if line.strip()]
+    elif args.source.is_file():
+        videos=[args.source]
+    else:
+        pattern=args.source.rglob("*") if args.recursive else args.source.iterdir()
+        videos=sorted(p for p in pattern if p.is_file() and p.suffix.lower() in VIDEO_SUFFIXES and not p.name.startswith("._"))
+    if not videos: parser.error("No supported videos found");
+    if args.sample_fps<=0: parser.error("--sample-fps must be positive")
+    jobs=[]
+    for video in videos:
+        task=infer_task(video) if args.task=="auto" else args.task
+        if task is None or (args.only and TASK_FOLDER.get(task,"")[:2] not in args.only):
+            continue
+        output_dir=args.output_dir/TASK_FOLDER[task] if args.task=="auto" else args.output_dir
+        jobs.append((video,task,output_dir))
+    if not jobs: parser.error("No videos matched the requested tasks")
+    print(f"{len(jobs)} videos to process")
+    model=YOLO(str(args.weights)); original_root=settings.MEDIA_ROOT
+    try:
+        for n,(video,task,output_dir) in enumerate(jobs,1):
+            output_dir.mkdir(parents=True,exist_ok=True)
+            print(f"[{n}/{len(jobs)}] {video.name} -> {task}",flush=True)
+            try:
+                process_video(video,task,model,args,output_dir)
+            except Exception as exc:
+                # One unreadable video must not stop a long batch.
+                (output_dir/f"{video.stem}_{task}_manifest.json").write_text(json.dumps(
+                    {"video":str(video),"task":task,"status":"failed","reason":f"{type(exc).__name__}: {exc}"},indent=2)+"\n")
+                print(f"{video.name}: FAILED {type(exc).__name__}: {exc}",flush=True)
+    finally: settings.MEDIA_ROOT=original_root
 
 if __name__=="__main__":
     main()
