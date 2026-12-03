@@ -644,6 +644,27 @@ def _square_pixel_size(video):
     return target_width + target_width % 2, height
 
 
+# Well under the 32-bit MP4 limit: with FFmpeg 7.0.2 timescales near 2**31
+# (e.g. 2082999970) also lose the first B-frames; ~2.6e7 is verified to work.
+MP4_MAX_TIMESCALE = 2**25
+
+
+def _encoder_rate_fraction(rate):
+    """Closest rational frame rate whose numerator fits an MP4 timescale.
+
+    The encoder time base is 1/rate, so the rate's numerator becomes the MP4
+    track timescale.  An overly fine timescale (e.g. 22157999664 for
+    202 frames in 6.8333 s) corrupts B-frame timestamps: the first frames get
+    negative presentation times and are hidden by the edit list.
+    """
+    exact = Fraction(rate)
+    for limit in (1000000000, 100000000, 10000000, 1000000, 100000, 10000, 1000):
+        fraction = exact.limit_denominator(limit)
+        if fraction.numerator <= MP4_MAX_TIMESCALE:
+            return fraction
+    return exact.limit_denominator(100)
+
+
 def normalize_video(input_path, add_audio=True, progress=None, preserve_cfr=False):
     """Normalize in at most one FFmpeg pass, preserving decoded video frames.
 
@@ -729,13 +750,14 @@ def normalize_video(input_path, add_audio=True, progress=None, preserve_cfr=Fals
             cmd += ['-vf', ','.join(filters)]
         if retime:
             # Explicit rational time bases also work with the packaged FFmpeg 4.3.
-            rate_fraction = Fraction(rate).limit_denominator(1000000000)
-            cmd += ['-enc_time_base', f'{rate_fraction.denominator}/{rate_fraction.numerator}']
-            if strip_fps:
-                cmd += ['-r', rate]
-            # Older builds cannot clear inherited frame durations: passthrough
-            # preserves each observation, rather than resampling those durations.
-        sync_mode = 'cfr' if retime and strip_fps else 'passthrough'
+            rate_fraction = _encoder_rate_fraction(rate)
+            cmd +=['-enc_time_base', f'{rate_fraction.denominator}/{rate_fraction.numerator}', '-r', rate]
+            # setpts=N already gives one exact tick per frame, so CFR sync has
+            # nothing to resample.  Without it (passthrough) builds lacking
+            # setpts strip_fps (e.g. the pinned FFmpeg 7.0.2) write a stream
+            # duration one frame short.  Frame count and duration are verified
+            # below either way.
+        sync_mode = 'cfr' if retime else 'passthrough'
         cmd += (['-fps_mode', sync_mode] if _supports_fps_mode(cmd[0])
                 else ['-vsync', '1' if sync_mode == 'cfr' else '0'])
         cmd += ['-c:v', 'libx264',
