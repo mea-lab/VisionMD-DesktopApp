@@ -133,6 +133,14 @@ def update_landmarks(request):
         task.task_norm_strategy = (json_data.get('norm_strategy')
                                    or json_data.get('normalization_strategy')
                                    or task.task_norm_strategy or 'INDEXSIZE')
+        signal_version = None
+        if hasattr(task, 'signal_version'):
+            from app.analysis.tasks._lower_limb_tap import LEGACY_SIGNAL_VERSION, normalize_signal_version
+            # Results saved before signal_version existed were computed with v1.
+            signal_version = normalize_signal_version(
+                json_data.get('signal_version') or cache.get('signal_version') or LEGACY_SIGNAL_VERSION
+            )
+            task.signal_version = signal_version
         raw_signal = task.calculate_signal(essential_landmarks)
         signal_analyzer = task.get_signal_analyzer()
         normalization_landmarks = [
@@ -171,6 +179,9 @@ def update_landmarks(request):
             "landmark_start_frame": cache_start_frame,
             "normalization_excluded_frames": sorted(normalization_excluded_frames),
         }
+        if signal_version:
+            output["signal_version"] = signal_version
+            output["analysis_cache"]["signal_version"] = signal_version
         output["analysisQuality"] = assess_analysis_quality(output)
         attach_landmark_schema(output, file_name)
         if output["normalizationQuality"]["excluded_frame_count"]:

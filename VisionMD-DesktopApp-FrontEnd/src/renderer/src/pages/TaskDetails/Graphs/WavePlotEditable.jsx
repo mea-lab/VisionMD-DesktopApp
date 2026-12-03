@@ -92,6 +92,7 @@ const WavePlotEditable = ({
       form.append('json_data', JSON.stringify({
         task_name: task.name, start_time: range.start, end_time: range.end,
         fps: cache.fps, norm_strategy: normStrategy, analysis_cache: cache,
+        signal_version: currentData.signal_version,
       }));
       const response = await fetch('http://localhost:8000/api/update_landmarks/', { method: 'POST', body: form });
       if (!response.ok) throw new Error(await response.text());

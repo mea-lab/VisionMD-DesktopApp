@@ -118,7 +118,21 @@ const LegAgilityLeft = ({
               </IconButton>
             </div>
           </div>
-          
+
+          <div className="flex items-center justify-between space-x-2 min-w-[400px] w-full">
+            {/* Signal definition selector (v2 is the default) */}
+            <div className="flex items-center space-x-2">
+              <label className="inline whitespace-nowrap text-gray-100">Signal: </label>
+              <select
+                className="py-1.5 pl-2 w-[220px] border rounded-lg text-gray-100 bg-zinc-600 border-zinc-500"
+                value={task?.signal_version || 'v2'}
+                onChange={e => onFieldChange(e.target.value, 'signal_version', task)}
+              >
+                <option value="v1">v1 (legacy)</option>
+                <option value="v2">v2 (default)</option>
+              </select>
+            </div>
+          </div>
         </div>
       </Collapse>
     </div>
