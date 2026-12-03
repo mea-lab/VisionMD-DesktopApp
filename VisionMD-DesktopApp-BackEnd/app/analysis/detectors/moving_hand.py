@@ -27,6 +27,8 @@ TIE_RATIO = 0.5
 MERGE_DISTANCE = 3.0
 # The label alone may pick a hand only if it is seen in this share of frames.
 MIN_LABEL_COVERAGE = 0.3
+# Hands seen in at least this share of frames are not penalised for gaps.
+FULL_COVERAGE = 0.3
 
 
 def frame_hands(detection_result, to_frame):
@@ -136,7 +138,10 @@ def select_moving_hand(frames, side, signal, fps=30.0):
         values = np.asarray(values, dtype=float)
         movement = float(np.percentile(values, 95) - np.percentile(values, 5)) if len(values) > 1 else 0.0
         coverage = len(h["frames"]) / n
-        summaries.append({"movement": movement * coverage, "range": movement,
+        # A hand seen in a third of the clip or more counts fully: the task
+        # hand is often raised only for part of the clip (subjects may do the
+        # other hand first).  Rarely seen hands are down-weighted.
+        summaries.append({"movement": movement * min(1.0, coverage / FULL_COVERAGE), "range": movement,
                           "coverage": coverage, "label_vote": float(np.mean(votes)),
                           "frames": h["frames"]})
     quality = {"version": "visionmd-moving-hand-v1", "hand_count": len(summaries),
@@ -147,6 +152,7 @@ def select_moving_hand(frames, side, signal, fps=30.0):
 
     ranked = sorted(range(len(summaries)), key=lambda i: -summaries[i]["movement"])
     best = ranked[0]
+    tie_doubtful = False
     top = summaries[best]["movement"]
     matching = [i for i in ranked if summaries[i]["label_vote"] > 0
                 and summaries[i]["coverage"] >= MIN_LABEL_COVERAGE]
@@ -157,15 +163,19 @@ def select_moving_hand(frames, side, signal, fps=30.0):
             return [None] * len(frames), quality
         best, reason = matching[0], "no clearly moving hand; chose the hand labelled " + side
     elif len(ranked) > 1 and summaries[ranked[1]]["movement"] >= TIE_RATIO * top:
-        # Near-tie: the stronger label vote decides.
+        # Near-tie: the stronger label vote decides.  Worth a review only if
+        # the label overrode the larger movement or both hands carry the
+        # same label.
         best = max(ranked[:2], key=lambda i: summaries[i]["label_vote"])
+        votes = [summaries[i]["label_vote"] for i in ranked[:2]]
+        tie_doubtful = best != ranked[0] or (votes[0] > 0) == (votes[1] > 0)
         reason = "two hands move similarly; label broke the tie"
     else:
         reason = "largest task movement"
     chosen = summaries[best]
-    quality.update(chosen=best, reason=reason,
+    quality.update(chosen=best, reason=reason, tie_doubtful=tie_doubtful,
                    chosen_label_agrees=chosen["label_vote"] > 0,
-                   needs_review=chosen["label_vote"] <= 0 or reason.startswith("two hands"))
+                   needs_review=chosen["label_vote"] <= 0 or tie_doubtful)
     out = [None] * len(frames)
     for f, d in chosen["frames"].items():
         out[f] = d

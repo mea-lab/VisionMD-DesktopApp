@@ -73,8 +73,9 @@ def hand_review_reasons(task, selected, runner_up, info):
     side = "left" if task.endswith("left") else "right"
     q, hand = _chosen_hand(selected["result"])
     reasons = []
-    if q.get("reason", "").startswith("two hands"):
-        reasons.append("both hands move similarly; MediaPipe's left/right label chose between them")
+    if q.get("tie_doubtful"):
+        reasons.append("both hands move similarly and MediaPipe's left/right label "
+                       "picked the smaller movement or labels both hands the same; check the hand")
     if hand is not None and q.get("chosen_label_agrees") is False:
         reasons.append(f"MediaPipe labels the moving hand as the other side; check it is the {side} hand")
     if hand is not None and hand["coverage"] < LOW_HAND_COVERAGE:
