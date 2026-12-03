@@ -124,19 +124,28 @@ def test_v2_leg_agility_scale_is_robust_torso_length():
     assert task.calculate_normalization_factor([essential(f) for f in frames[20:]]) == pytest.approx(200.0)
 
 
-def test_v2_toe_tapping_scale_is_median_foot_length():
-    # heel at y=600, toe at y=560 -> 40 px foot; one outlier frame.
-    frames = [full_pose(knee_y=420, toe_y=560, heel_y=600) for _ in range(5)]
-    frames.append(full_pose(knee_y=420, toe_y=300, heel_y=600))
+def test_v2_toe_tapping_scale_is_median_shank_length():
+    # knee at y=420, ankle at y=590 -> 170 px shank; one outlier frame.
+    frames = [full_pose(knee_y=420, toe_y=560, heel_y=600, ankle_y=590) for _ in range(5)]
+    frames.append(full_pose(knee_y=200, toe_y=560, heel_y=600, ankle_y=590))
     task = make(ToeTappingRightTask, "v2")
-    assert task.calculate_normalization_factor(frames) == pytest.approx(40.0)
-    ess = [essential(f, movement="toe_tapping", heel=True) for f in frames]
-    assert task.calculate_normalization_factor(ess) == pytest.approx(40.0)
+    assert task.calculate_normalization_factor(frames) == pytest.approx(170.0)
 
 
-def test_v2_toe_tapping_scale_errors_without_foot():
-    frames = [essential(full_pose(420, 600), movement="toe_tapping") for _ in range(5)]
-    with pytest.raises(ValueError, match="foot-length"):
+def test_v2_toe_tapping_scale_ignores_toe_lift():
+    """The foot length shrinks in the image as the forefoot lifts; the scale
+    must not depend on the tapping."""
+    lift = lift_profile()
+    still = [full_pose(knee_y=420, toe_y=600, heel_y=600) for _ in lift]
+    tapping = [full_pose(knee_y=420, toe_y=600 - 30 * l, heel_y=600) for l in lift]
+    task = make(ToeTappingRightTask, "v2")
+    assert task.calculate_normalization_factor(tapping) == pytest.approx(
+        task.calculate_normalization_factor(still))
+
+
+def test_v2_toe_tapping_scale_errors_without_full_pose():
+    frames = [essential(full_pose(420, 600), movement="toe_tapping", heel=True) for _ in range(5)]
+    with pytest.raises(ValueError, match="shank-length"):
         make(ToeTappingRightTask, "v2").calculate_normalization_factor(frames)
 
 

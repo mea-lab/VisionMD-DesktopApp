@@ -27,10 +27,15 @@ version are treated as ``"v1"`` when recalculated):
     these gave the best PD-control separation and left/right agreement):
       leg agility : 97.5th percentile of the median-filtered (15 frames)
                     shoulder-midpoint to hip-midpoint distance.
-      toe tapping : median same-side heel-to-toe (foot) length; an error is
-                    raised when heel/toe are unavailable (no substitute scale).
-    The shank scale was dropped (worst for toe tapping, no better than the
-    torso for leg agility); the thigh is foreshortened in the frontal view.
+      toe tapping : median same-side knee-to-ankle (shank) length, from the
+                    full pose; an error is raised when knee/ankle are
+                    unavailable (no substitute scale).
+    The heel-to-toe (foot) length was the first toe-tapping scale but was
+    dropped: in the frontal view the image foot length shrinks as the
+    forefoot lifts toward the camera (within-clip correlation with the toe
+    lift r = -0.98, IQR/median 17 % vs 2 % for the shank), so the scale
+    depended on the tapping itself.  The thigh is foreshortened in the
+    frontal view.
 
 Essential landmark layout (``landMarks``):
     leg agility : [shoulder_mid, knee, hip_mid]                (v1 and v2)
@@ -370,14 +375,14 @@ class LowerLimbTapTask(BaseTask):
         """
         if self.signal_version == "v2":
             if self.MOVEMENT == "toe_tapping":
-                foot = self._median_foot_length(landmarks)
-                if not foot:
+                shank = self._median_shank_length(landmarks)
+                if not shank:
                     # No substitute: any other segment would silently change
                     # the amplitude units by several-fold.
                     raise ValueError(
-                        "Toe tapping v2 needs heel and toe landmarks to compute the foot-length scale."
+                        "Toe tapping v2 needs knee and ankle landmarks (full pose) to compute the shank-length scale."
                     )
-                return foot
+                return shank
             return self._robust_torso_length(landmarks)
         return self._mean_torso_length(landmarks)
 
@@ -409,6 +414,14 @@ class LowerLimbTapTask(BaseTask):
             return 1.0
         smoothed = median_filter(np.asarray(distances, float), size=TORSO_MEDIAN_WINDOW, mode="nearest")
         return float(np.percentile(smoothed, 97.5))
+
+    def _median_shank_length(self, landmarks):
+        """Median same-side knee-to-ankle distance (full 33-point frames only;
+        essential frames do not carry the knee/ankle)."""
+        knee, ankle = self._idx("KNEE"), self._idx("ANKLE")
+        lengths = [math.dist(_xy(f[knee]), _xy(f[ankle])) for f in landmarks if _is_full_pose(f)]
+        lengths = [l for l in lengths if l > 0]
+        return float(np.median(lengths)) if lengths else None
 
     def _median_foot_length(self, landmarks):
         """Median same-side heel-to-toe distance."""
