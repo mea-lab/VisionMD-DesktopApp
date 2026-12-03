@@ -732,15 +732,20 @@ def normalize_video(input_path, add_audio=True, progress=None, preserve_cfr=Fals
         cmd += ['-map', '0:a:0']
     filters = []
     strip_fps = False
-    if retime:
+    # Re-encodes that must also rebase timestamps get one exact tick per
+    # decoded frame at count/duration (for CFR input, the same cadence).
+    # setpts=PTS-STARTPTS with passthrough sync, used before, shortened the
+    # duration by one frame or dropped a frame for trimmed (non-zero start)
+    # iPhone HEVC clips with the pinned FFmpeg 7.0.2.  Zero-based CFR input
+    # keeps its own timestamps.
+    exact_ticks = retime or (encode_video and abs(first_timestamp) > .001)
+    if exact_ticks:
         rate = f'{count / duration:.12f}'
         # Assign one exact tick per source frame and remove obsolete source
         # frame-duration metadata before CFR synchronization.
         strip_fps = _supports_strip_fps(cmd[0])
         pts_filter = 'setpts=N:strip_fps=1' if strip_fps else 'setpts=N'
         filters += [f'settb=expr=1/({rate})', pts_filter]
-    if not retime and encode_video and abs(first_timestamp) > .001:
-        filters += ['setpts=PTS-STARTPTS']
     if square_size is not None:
         filters += [f'scale={square_size[0]}:{square_size[1]}', 'setsar=1']
     if int(video['width']) % 2 or int(video['height']) % 2:
@@ -748,16 +753,16 @@ def normalize_video(input_path, add_audio=True, progress=None, preserve_cfr=Fals
     if encode_video:
         if filters:
             cmd += ['-vf', ','.join(filters)]
-        if retime:
+        if exact_ticks:
             # Explicit rational time bases also work with the packaged FFmpeg 4.3.
             rate_fraction = _encoder_rate_fraction(rate)
-            cmd +=['-enc_time_base', f'{rate_fraction.denominator}/{rate_fraction.numerator}', '-r', rate]
+            cmd += ['-enc_time_base', f'{rate_fraction.denominator}/{rate_fraction.numerator}', '-r', rate]
             # setpts=N already gives one exact tick per frame, so CFR sync has
             # nothing to resample.  Without it (passthrough) builds lacking
             # setpts strip_fps (e.g. the pinned FFmpeg 7.0.2) write a stream
             # duration one frame short.  Frame count and duration are verified
             # below either way.
-        sync_mode = 'cfr' if retime else 'passthrough'
+        sync_mode = 'cfr' if exact_ticks else 'passthrough'
         cmd += (['-fps_mode', sync_mode] if _supports_fps_mode(cmd[0])
                 else ['-vsync', '1' if sync_mode == 'cfr' else '0'])
         cmd += ['-c:v', 'libx264',

@@ -45,3 +45,25 @@ def test_retimed_normalization_keeps_frames_and_duration(jittered_video):
     assert output['frame_count'] == source['frame_count']
     assert output['is_cfr']
     assert abs(output['duration'] - source['duration']) < source['duration'] / source['frame_count']
+
+
+def test_trimmed_cfr_reencode_keeps_frames_and_duration(tmp_path):
+    """CFR clip with a late first timestamp that still needs re-encoding."""
+    try:
+        ffmpeg = U.get_ffmpeg_path()
+    except FileNotFoundError:
+        pytest.skip('ffmpeg unavailable')
+    path = tmp_path / 'trimmed.mp4'
+    result = subprocess.run([
+        ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=30',
+        '-frames:v', '241', '-c:v', 'libx264', '-bf', '3', '-pix_fmt', 'yuv444p',
+        '-video_track_timescale', '600', '-output_ts_offset', '0.935', str(path)],
+        capture_output=True)
+    if result.returncode:
+        pytest.skip(result.stderr.decode(errors='replace'))
+    source = U._normalization_probe(str(path), inspect_timestamps=True)
+    summary = U.normalize_video(str(path), add_audio=False, preserve_cfr=True)
+    output = U._normalization_probe(summary['path'], inspect_timestamps=True)
+    assert output['frame_count'] == source['frame_count']
+    assert abs(output['duration'] - source['duration']) < source['duration'] / source['frame_count']
+    assert abs(U.probe_first_video_timestamp(summary['path'])) <= .001
