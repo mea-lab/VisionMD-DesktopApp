@@ -71,3 +71,41 @@ def test_gap_gate_is_bounded_and_does_not_admit_distant_other_hand():
         assert tracker.select(result(), 1000, 1000) is None
     assert tracker.select(result(hand(.7, .6)), 1000, 1000) is None
     assert tracker.select(result(hand(.301, .4)), 1000, 1000) == 0
+
+
+def test_lost_track_reseeds_on_persistent_labelled_hand():
+    # Seeded on a hand that then leaves the gate (e.g. a resting hand seen
+    # edge-on); the labelled tapping hand elsewhere takes over after it has
+    # been present for the re-seed window, not on a single frame.
+    tracker = HandIdentityTracker('Right', reseed_frames=3)
+    assert tracker.select(result(hand(.3, .8)), 1000, 1000) == 0
+    assert tracker.select(result(hand(.6, .3)), 1000, 1000) is None
+    assert tracker.select(result(hand(.6, .3)), 1000, 1000) is None
+    assert tracker.select(result(hand(.6, .301)), 1000, 1000) == 0
+    assert tracker.reseed_count == 1
+    assert tracker.select(result(hand(.3, .8, 'Left'), hand(.601, .3)), 1000, 1000) == 1
+
+
+def test_reseed_requires_a_stationary_candidate():
+    tracker = HandIdentityTracker('Right', reseed_frames=3)
+    tracker.select(result(hand(.3, .8)), 1000, 1000)
+    for x in (.6, .1, .6, .1):
+        assert tracker.select(result(hand(x, .3)), 1000, 1000) is None
+
+
+def test_side_fallback_when_label_never_matches():
+    # Only the requested hand is visible but MediaPipe labels it 'Left' in
+    # every frame; it is on the image left of the crop, where a frontal
+    # subject's right hand appears.
+    tracker = HandIdentityTracker('Right', reseed_frames=3)
+    assert tracker.select(result(hand(.3, .4, 'Left')), 1000, 1000) is None
+    assert tracker.select(result(hand(.3, .4, 'Left')), 1000, 1000) is None
+    assert tracker.select(result(hand(.3, .4, 'Left')), 1000, 1000) == 0
+    assert tracker.side_fallback_count == 1
+    assert tracker.select(result(hand(.301, .4, 'Left')), 1000, 1000) == 0
+
+
+def test_side_fallback_never_takes_hand_on_the_other_side():
+    tracker = HandIdentityTracker('Right', reseed_frames=2)
+    for _ in range(5):
+        assert tracker.select(result(hand(.7, .4, 'Left')), 1000, 1000) is None

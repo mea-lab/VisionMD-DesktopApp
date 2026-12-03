@@ -540,6 +540,13 @@ class BaseTask(ABC):
 
         filled = smoothed_state[:, 0]
         filled[observed] = observations[observed]
+        # Before the first and after the last observation there is nothing to
+        # interpolate towards; a constant-velocity estimate would extrapolate
+        # the last motion indefinitely (e.g. a rising hand drifting thousands
+        # of pixels off-screen).  Hold the nearest observed value instead.
+        indices = np.flatnonzero(observed)
+        filled[:indices[0]] = observations[indices[0]]
+        filled[indices[-1] + 1:] = observations[indices[-1]]
         return filled
 
     @staticmethod

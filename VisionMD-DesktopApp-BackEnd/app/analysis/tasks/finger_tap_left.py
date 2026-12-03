@@ -192,7 +192,7 @@ class FingerTapLeftTask(BaseTask):
 
     def extract_landmarks(self) -> tuple:
         detector = HandDetector().get_detector()
-        hand_tracker = HandIdentityTracker("Left")
+        hand_tracker = HandIdentityTracker("Left", reseed_frames=round(0.5 * float(self.video_fps or 30)))
         essential_landmarks = []
         all_landmarks = []
         enlarged_coords = (
@@ -247,11 +247,7 @@ class FingerTapLeftTask(BaseTask):
         video.release()
         detector.close()
 
-        self.hand_selection_quality = {
-            "version": "visionmd-hand-identity-v1",
-            "label_override_count": hand_tracker.label_override_count,
-            "rejected_frame_count": hand_tracker.rejected_frame_count,
-        }
+        self.hand_selection_quality = hand_tracker.quality()
         self.check_landmark_gaps(essential_landmarks, "finger tap left")
 
         return essential_landmarks, all_landmarks

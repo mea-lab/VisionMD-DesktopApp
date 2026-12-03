@@ -38,3 +38,13 @@ def test_gap_warning_propagates_to_analysis_quality():
  q=task().check_landmark_gaps([[] if i%4==0 else [[float(i),0.]] for i in range(60)])
  report=assess_analysis_quality({'linePlot':{'data':np.sin(np.linspace(0,30,120)).tolist()},'landmarkGapQuality':q})
  assert any('missing' in x.lower() for x in report['reasons'])
+
+
+def test_gap_fill_holds_position_after_last_observation():
+    # A hand rising before tracking is lost must not be extrapolated off-screen.
+    frames=[[[100.,500.-20*i]] for i in range(5)]+[[] for _ in range(50)]
+    repaired=BaseTask.repair_landmark_track(frames,reject_outliers=False)
+    assert all(p[0]==[100.,420.] for p in repaired[5:])
+    frames=[[] for _ in range(10)]+[[[100.,500.-20*i]] for i in range(5)]
+    repaired=BaseTask.repair_landmark_track(frames,reject_outliers=False)
+    assert all(p[0]==[100.,500.] for p in repaired[:10])
