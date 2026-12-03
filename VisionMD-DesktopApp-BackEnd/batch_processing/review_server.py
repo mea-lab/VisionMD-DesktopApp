@@ -5,12 +5,17 @@ Read-only over the batch result folders; writes only the decisions CSV.
 Binds to 127.0.0.1 only. Stdlib only.
 
     review_server.py RESULTS_DIR [RESULTS_DIR ...] --decisions PATH.csv [--port 8777]
-        [--previous-decisions OLD.csv] [--groups-by-name]
+        [--previous-decisions OLD.csv] [--groups-by-name] [--extra-flags FLAGS.csv --hand-results DIR]
 
 --previous-decisions shows an earlier review of the same video/task (read
 only) next to a re-run, and whether the selected subject changed.
 --groups-by-name labels groups from the video name (VNDB_*, PPB_CON*/RBD ->
 RBD_CON, otherwise clinic) for a results folder that mixes groups.
+--extra-flags adds review flags from a CSV (video_name, task, reason; several
+rows per clip allowed).  Finger-tapping / hand-movement results (FT_*/HM_*
+folders) are read only from --hand-results folders and shown only for clips
+listed in --extra-flags, e.g. clips whose batch hand differs from a
+hand-validated export.
 """
 import argparse
 import csv
@@ -32,10 +37,11 @@ RADAR_KEYS = ["MeanAmplitude", "MeanSpeed", "Frequency", "CVCycleDuration",
               "AmplitudeDecay", "NumberofPauses", "numberofHesitations",
               "MeanCycleDuration", "VelocityDecay"]
 VALID = ("good", "bad", "unsure")
-TASK_DIR_RE = re.compile(r"^(LA|TT)_")
+TASK_DIR_RE = re.compile(r"^(LA|TT|FT|HM)_")
+HAND_DIR_RE = re.compile(r"^(FT|HM)_")
 
 STATE = {"roots": [], "decisions_path": None, "decisions": {}, "items": {},
-         "previous": {}, "groups_by_name": False}
+         "previous": {}, "groups_by_name": False, "extra_flags": {}, "hand_roots": []}
 LOCK = threading.Lock()
 
 
@@ -62,10 +68,11 @@ def group_for(root, manifest_path):
 
 def scan():
     items = {}
-    for root in STATE["roots"]:
+    for root in STATE["roots"] + STATE["hand_roots"]:
+        hands = root in STATE["hand_roots"]
         for dp, dns, fns in os.walk(root):
             dns[:] = [d for d in dns if not d.startswith("_before_quality")
-                      and not d.startswith(("FT_", "HM_"))]
+                      and bool(HAND_DIR_RE.match(d)) == hands]
             for fn in fns:
                 if not fn.endswith("_manifest.json"):
                     continue
@@ -86,6 +93,9 @@ def scan():
                     if isinstance(c, dict) and c.get("candidate_id") == sel:
                         cand = c.get("movement") or {}
                 task = m.get("task") or tdir
+                extra = STATE["extra_flags"].get((vname, task), [])
+                if HAND_DIR_RE.match(tdir) and not extra:
+                    continue
                 prev = previous_for(vname, task, sel) if STATE["previous"] else None
                 if prev and prev.get("group"):
                     group = prev["group"]
@@ -96,8 +106,8 @@ def scan():
                     "task": m.get("task") or tdir, "task_dir": tdir,
                     "status": m.get("status") or "unknown",
                     "reason": m.get("reason"),
-                    "needs_review": bool(m.get("needs_review")),
-                    "review_reasons": m.get("review_reasons") or [],
+                    "needs_review": bool(m.get("needs_review")) or bool(extra),
+                    "review_reasons": (m.get("review_reasons") or []) + extra,
                     "movement": {k: cand.get(k) for k in
                                  ("movement_score", "amplitude", "periodicity", "selectivity")},
                     "analysis_quality": m.get("analysis_quality") if isinstance(m.get("analysis_quality"), str) else None,
@@ -106,6 +116,14 @@ def scan():
                     "_meta": m.get("video_metadata") or {},
                 }
     STATE["items"] = items
+
+
+def load_extra_flags(path):
+    out = {}
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            out.setdefault((r["video_name"], r["task"]), []).append(r["reason"])
+    STATE["extra_flags"] = out
 
 
 def group_from_name(video_name):
@@ -368,15 +386,22 @@ def main():
     ap.add_argument("--port", type=int, default=8777)
     ap.add_argument("--previous-decisions")
     ap.add_argument("--groups-by-name", action="store_true")
+    ap.add_argument("--extra-flags")
+    ap.add_argument("--hand-results", nargs="*", default=[])
     a = ap.parse_args()
     STATE["groups_by_name"] = a.groups_by_name
+    if a.extra_flags:
+        load_extra_flags(a.extra_flags)
     if a.previous_decisions:
         if os.path.abspath(a.previous_decisions) == os.path.abspath(a.decisions):
             ap.error("--previous-decisions must differ from --decisions")
         load_previous(a.previous_decisions)
     STATE["roots"] = [os.path.abspath(r) for r in a.results_dirs]
+    STATE["hand_roots"] = [os.path.abspath(r) for r in a.hand_results]
+    if STATE["hand_roots"] and not a.extra_flags:
+        ap.error("--hand-results needs --extra-flags (only flagged hand clips are shown)")
     STATE["decisions_path"] = os.path.abspath(a.decisions)
-    for r in STATE["roots"]:
+    for r in STATE["roots"] + STATE["hand_roots"]:
         if not os.path.isdir(r):
             ap.error(f"not a directory: {r}")
     load_decisions()
