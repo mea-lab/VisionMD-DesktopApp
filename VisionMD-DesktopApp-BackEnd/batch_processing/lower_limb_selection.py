@@ -146,14 +146,15 @@ def touches_edge(bbox, width, height):
     return x1 <= EDGE_MARGIN or x2 >= width - EDGE_MARGIN
 
 
-EDGE_PENALTY = 0.1
+EDGE_PENALTY = 0.01
 
 
 def apply_context_penalties(entries, info):
     """Down-weight a candidate whose box touches the left/right frame edge
     when another accepted candidate is fully inside the frame with visible
     legs (an examiner partly in view at the edge beat the centred patient in
-    3 of 1,183 full-run videos).  Updates quality_score in place."""
+    4 of 1,183 full-run videos; 0.1 was not enough for one of them).
+    Updates quality_score in place."""
     accepted = [e for e in entries if e.get("status") == "accepted" and e.get("movement")]
     good_inside = {
         id(e) for e in accepted
