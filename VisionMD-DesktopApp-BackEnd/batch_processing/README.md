@@ -117,3 +117,32 @@ padding is added. Each turn is excluded independently from walking measurements.
 The editor supports adding/removing turns, changing their shared walking edges,
 and redetecting turns from cached poses without rerunning landmark estimation.
 Boundary estimates can be wrong in noisy or occluded footage and need review.
+
+
+## Reviewing leg agility / toe tapping results (local review app)
+
+`review_server.py` is a small stdlib-only web app for reviewing `LA_*` / `TT_*`
+batch results: it plays each video next to its movement signal (with peaks and
+cycle valleys), draws the selected subject's landmarks over the video, and
+records Good / Bad / Unsure plus notes in a CSV. Result folders are only read.
+
+```bash
+.venv-visionmd-arm64/bin/python VisionMD-DesktopApp-BackEnd/batch_processing/review_server.py \
+  /home/apkuser/Documents/ClinicTrialVideos/batch_process_results \
+  /home/apkuser/Downloads/LegAgility_ToeTapping/batch_process_results/VNDB \
+  /home/apkuser/Downloads/LegAgility_ToeTapping/batch_process_results/RBD_CON \
+  --decisions /home/apkuser/Documents/ClinicTrialVideos/batch_process_results/lower_limb_review_decisions.csv \
+  --port 8777
+```
+
+Open http://127.0.0.1:8777/. The server binds to 127.0.0.1 only (patient videos
+never leave the machine, no external resources are loaded) and serves only files
+referenced by scanned manifests. The list is re-scanned on every refresh (button),
+so videos finished by a running batch appear. Decisions are upserted by
+(group, video_name, task) and written atomically to the CSV.
+
+Shortcuts (ignored while typing in the notes box): `g`/`b`/`u` = Good/Bad/Unsure
+(saves and advances), `n`/`p` or Down/Up = next/previous, `Space` = play/pause,
+`,` / `.` = previous/next frame. Clicking the signal plot seeks the video.
+Some codecs (e.g. HEVC `.MOV`) may not play in every browser; Chrome/Chromium
+generally works.

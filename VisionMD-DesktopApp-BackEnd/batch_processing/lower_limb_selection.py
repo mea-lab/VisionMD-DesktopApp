@@ -126,9 +126,46 @@ def movement_metrics(result, key, fps):
     }
 
 
+LOW_LEG_CONF_PENALTY = 0.1
+
+
+def selection_score(movement, candidate):
+    """Rank score: movement_score, strongly down-weighted when YOLO barely
+    sees the candidate's knees/ankles.  Reflections (glass, TV screens) and
+    slivers of an examiner at the frame edge produced exactly this pattern in
+    the full run, while every real subject had leg confidence > 0.9."""
+    score = movement.get("movement_score", 0.0) or 0.0
+    conf = candidate.get("leg_keypoint_conf")
+    if conf is not None and conf < MIN_LEG_KEYPOINT_CONF:
+        score *= LOW_LEG_CONF_PENALTY
+    return round(score, 6)
+
+
 def touches_edge(bbox, width, height):
     x1, y1, x2, y2 = bbox
     return x1 <= EDGE_MARGIN or x2 >= width - EDGE_MARGIN
+
+
+EDGE_PENALTY = 0.1
+
+
+def apply_context_penalties(entries, info):
+    """Down-weight a candidate whose box touches the left/right frame edge
+    when another accepted candidate is fully inside the frame with visible
+    legs (an examiner partly in view at the edge beat the centred patient in
+    3 of 1,183 full-run videos).  Updates quality_score in place."""
+    accepted = [e for e in entries if e.get("status") == "accepted" and e.get("movement")]
+    good_inside = {
+        id(e) for e in accepted
+        if not touches_edge(e["candidate"]["bbox_xyxy"], info["width"], info["height"])
+        and (e["candidate"].get("leg_keypoint_conf") or 0) >= MIN_LEG_KEYPOINT_CONF
+    }
+    for e in accepted:
+        if touches_edge(e["candidate"]["bbox_xyxy"], info["width"], info["height"]) \
+                and any(i != id(e) for i in good_inside):
+            e["quality_score"] = round(e["quality_score"] * EDGE_PENALTY, 6)
+            e["movement"]["selection_score"] = e["quality_score"]
+            e["movement"]["edge_penalty"] = True
 
 
 def leg_keypoint_confidence(observations):
@@ -145,7 +182,8 @@ def review_reasons(key, selected, runner_up, info):
     if not (selected.get("result") or {}).get("radarTable"):
         reasons.append("no complete movement cycles; features were not computed")
     if runner_up is not None:
-        best, second = m["movement_score"], runner_up["movement"]["movement_score"]
+        rank = lambda mv: mv.get("selection_score", mv.get("movement_score", 0.0))  # noqa: E731
+        best, second = rank(m), rank(runner_up["movement"])
         if second > 0 and best < RUNNER_UP_RATIO * second:
             reasons.append(f"runner-up {runner_up['candidate']['candidate_id']} scores within "
                            f"{RUNNER_UP_RATIO}x ({second:.4g} vs {best:.4g})")

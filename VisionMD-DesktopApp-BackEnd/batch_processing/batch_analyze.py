@@ -35,7 +35,7 @@ from app.analysis.model_registry import reset_yolo_runtime
 from app.analysis.torch_device import preferred_device, run_with_device_fallback
 from batch_processing.export_results import export_companions
 from batch_processing.lower_limb_selection import (
-    LOWER_LIMB_TASKS, leg_keypoint_confidence, movement_metrics,
+    LOWER_LIMB_TASKS, apply_context_penalties, leg_keypoint_confidence, movement_metrics, selection_score,
     review_reasons, save_selection_overlay,
 )
 from app.views.upload_video import (
@@ -274,10 +274,11 @@ def process_video(video, task, model, args, output_dir):
                     metrics["full_person_visible_frames"]=candidate["full_person_visibility"]["eligible_frame_count"]
                 if lower_limb:
                     entry["movement"]=movement_metrics(result,task,info["fps"])
-                    score=entry["movement"]["movement_score"]
+                    score=entry["movement"]["selection_score"]=selection_score(entry["movement"],candidate)
                 entry.update(result=result,status="accepted",quality_score=score,quality=metrics)
             except Exception as exc: entry.update(status="discarded",reason=str(exc))
             entries.append(entry)
+        if lower_limb: apply_context_penalties(entries,info)
         entries.sort(key=lambda x:x.get("quality_score",-1),reverse=True)
         accepted=[entry for entry in entries if entry.get("status")=="accepted"]
         # Remove candidate-specific artifacts made by older versions
