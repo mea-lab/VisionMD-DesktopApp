@@ -94,6 +94,9 @@ def main():
             batch[(Path(man["video"]).stem, man["task"])] = man
 
     rows = []
+    seen = set()
+    # Sorted so the export saved next to its clip (".../<subject>/<visit>/")
+    # wins over a copy collected in a JSON/ folder.
     for p in sorted(glob.glob(str(args.validated_root / "**" / "*.json"), recursive=True)):
         if "/VisionMD/" in p:
             continue
@@ -102,6 +105,9 @@ def main():
             continue
         key = TASKS[m["task"]]
         clip = m["clip"]
+        if (clip, key) in seen:
+            continue
+        seen.add((clip, key))
         row = {"clip": clip, "task": key, "validated_json": p}
         man = batch.get((clip, key))
         if not man or man.get("status") != "completed":
