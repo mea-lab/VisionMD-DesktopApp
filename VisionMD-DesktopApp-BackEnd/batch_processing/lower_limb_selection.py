@@ -7,7 +7,7 @@ movement, using that candidate's own MediaPipe landmarks (``allLandMarks``):
   target signal : leg agility -> knee lift (shoulder-midpoint to knee
                   distance below its rest value), in torso lengths;
                   toe tapping -> toe height above the same-side heel, in
-                  shank lengths.  (Same definitions as signal_version v2.)
+                  shank lengths of the other leg.  (Same definitions as signal_version v2.)
   amplitude     : 5th-95th percentile range of the 0.5-5 Hz band-passed
                   signal.
   periodicity   : highest normalised autocorrelation at lags 0.2-2 s.
@@ -77,7 +77,8 @@ def _target_signal(P, task, side):
         d = np.linalg.norm(sh - pick("KNEE"), axis=1)
         return (np.percentile(d, 95) - d) / scale if scale > 0 else None
     heel, toe = pick("HEEL"), pick("FOOT_INDEX")
-    scale = float(np.median(np.linalg.norm(pick("KNEE") - pick("ANKLE"), axis=1)))
+    other = "LEFT" if side == "RIGHT" else "RIGHT"
+    scale = float(np.median(np.linalg.norm(P[:, MP[f"{other}_KNEE"]] - P[:, MP[f"{other}_ANKLE"]], axis=1)))
     return (heel[:, 1] - toe[:, 1]) / scale if scale > 0 else None
 
 

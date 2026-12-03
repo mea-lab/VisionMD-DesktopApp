@@ -124,20 +124,33 @@ def test_v2_leg_agility_scale_is_robust_torso_length():
     assert task.calculate_normalization_factor([essential(f) for f in frames[20:]]) == pytest.approx(200.0)
 
 
-def test_v2_toe_tapping_scale_is_median_shank_length():
-    # knee at y=420, ankle at y=590 -> 170 px shank; one outlier frame.
-    frames = [full_pose(knee_y=420, toe_y=560, heel_y=600, ankle_y=590) for _ in range(5)]
-    frames.append(full_pose(knee_y=200, toe_y=560, heel_y=600, ankle_y=590))
-    task = make(ToeTappingRightTask, "v2")
-    assert task.calculate_normalization_factor(frames) == pytest.approx(170.0)
+def test_v2_toe_tapping_scale_is_other_leg_shank():
+    # Tapping (right) leg: knee y=420, ankle y=590 (170 px).
+    # Other (left) leg: knee y=400, ankle y=580 (180 px), one outlier frame.
+    frames = []
+    for knee_y in (400, 400, 400, 400, 400, 200):
+        f = full_pose(knee_y=420, toe_y=560, heel_y=600, ankle_y=590, side="RIGHT")
+        f[MP["LEFT_KNEE"]] = [185.0, float(knee_y), 0]
+        f[MP["LEFT_ANKLE"]] = [185.0, 580.0, 0]
+        frames.append(f)
+    assert make(ToeTappingRightTask, "v2").calculate_normalization_factor(frames) == pytest.approx(180.0)
+    # Mirror: a left-foot task uses the right shank (here 170 px).
+    assert make(ToeTappingLeftTask, "v2").calculate_normalization_factor(frames) == pytest.approx(170.0)
 
 
 def test_v2_toe_tapping_scale_ignores_toe_lift():
     """The foot length shrinks in the image as the forefoot lifts; the scale
     must not depend on the tapping."""
     lift = lift_profile()
-    still = [full_pose(knee_y=420, toe_y=600, heel_y=600) for _ in lift]
-    tapping = [full_pose(knee_y=420, toe_y=600 - 30 * l, heel_y=600) for l in lift]
+    def pose(toe_y):
+        f = full_pose(knee_y=420, toe_y=toe_y, heel_y=600)
+        f[MP["LEFT_KNEE"]], f[MP["LEFT_ANKLE"]] = [185.0, 420.0, 0], [185.0, 590.0, 0]
+        return f
+    still = [pose(600) for _ in lift]
+    # The tapping knee/ankle also shift slightly; the other leg does not.
+    tapping = [pose(600 - 30 * l) for l in lift]
+    for f, l in zip(tapping, lift):
+        f[MP["RIGHT_KNEE"]][1] -= 5 * l
     task = make(ToeTappingRightTask, "v2")
     assert task.calculate_normalization_factor(tapping) == pytest.approx(
         task.calculate_normalization_factor(still))

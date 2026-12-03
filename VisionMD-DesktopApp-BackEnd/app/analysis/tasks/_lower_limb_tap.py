@@ -27,9 +27,13 @@ version are treated as ``"v1"`` when recalculated):
     these gave the best PD-control separation and left/right agreement):
       leg agility : 97.5th percentile of the median-filtered (15 frames)
                     shoulder-midpoint to hip-midpoint distance.
-      toe tapping : median same-side knee-to-ankle (shank) length, from the
-                    full pose; an error is raised when knee/ankle are
-                    unavailable (no substitute scale).
+      toe tapping : median knee-to-ankle (shank) length of the *other*
+                    (non-tapping) leg, from the full pose; an error is raised
+                    when that knee/ankle is unavailable (no substitute
+                    scale).  The non-tapping shank takes no part in the
+                    movement (within-clip IQR/median 1 %; its length
+                    followed the toe lift in 19 of 204 clips vs 79 for the
+                    tapping-side shank); both shanks agree within ~5 %.
     The heel-to-toe (foot) length was the first toe-tapping scale but was
     dropped: in the frontal view the image foot length shrinks as the
     forefoot lifts toward the camera (within-clip correlation with the toe
@@ -380,7 +384,8 @@ class LowerLimbTapTask(BaseTask):
                     # No substitute: any other segment would silently change
                     # the amplitude units by several-fold.
                     raise ValueError(
-                        "Toe tapping v2 needs knee and ankle landmarks (full pose) to compute the shank-length scale."
+                        "Toe tapping v2 needs the non-tapping leg's knee and ankle landmarks (full pose) "
+                        "to compute the shank-length scale."
                     )
                 return shank
             return self._robust_torso_length(landmarks)
@@ -416,9 +421,10 @@ class LowerLimbTapTask(BaseTask):
         return float(np.percentile(smoothed, 97.5))
 
     def _median_shank_length(self, landmarks):
-        """Median same-side knee-to-ankle distance (full 33-point frames only;
-        essential frames do not carry the knee/ankle)."""
-        knee, ankle = self._idx("KNEE"), self._idx("ANKLE")
+        """Median knee-to-ankle distance of the non-tapping leg (full
+        33-point frames only; essential frames do not carry the knee/ankle)."""
+        other = "LEFT" if self.SIDE == "RIGHT" else "RIGHT"
+        knee, ankle = MP[f"{other}_KNEE"], MP[f"{other}_ANKLE"]
         lengths = [math.dist(_xy(f[knee]), _xy(f[ankle])) for f in landmarks if _is_full_pose(f)]
         lengths = [l for l in lengths if l > 0]
         return float(np.median(lengths)) if lengths else None

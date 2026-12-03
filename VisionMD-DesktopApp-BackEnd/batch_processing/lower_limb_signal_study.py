@@ -149,6 +149,7 @@ def build_variants(data, task, side):
     from compare_lower_limb_signals import make_task, world_signals
 
     s = side.upper()
+    o = "LEFT" if s == "RIGHT" else "RIGHT"
     xy = data["xy"]
     xy = np.stack([np.stack([_fill(xy[:, j, k]) for k in range(2)], -1) for j in range(33)], 1)
     P = lambda name: xy[:, MP[name]]  # noqa: E731
@@ -184,7 +185,8 @@ def build_variants(data, task, side):
     scales = {
         "torso_mean": float(np.mean(torso)),                                   # app v1
         "torso_p975": float(np.percentile(_median_filter(torso), 97.5)),       # app v2 (leg agility), FT/HM convention
-        "shank": float(np.median(dist(knee, ankle))),                          # app v2 (toe tapping)
+        "shank": float(np.median(dist(knee, ankle))),                          # same side
+        "shank_other": float(np.median(dist(P(f"{o}_KNEE"), P(f"{o}_ANKLE")))),  # app v2 (toe tapping)
         "thigh": float(np.median(dist(hip, knee))),
     }
     if task == "toe_tapping":
