@@ -39,7 +39,7 @@ from batch_processing.lower_limb_selection import (
     review_reasons, save_selection_overlay,
 )
 from app.views.upload_video import (
-    normalize_video, get_rotation,
+    normalize_video, get_rotation, _fast_cfr_probe,
     probe_decoded_video_timing,
 )
 
@@ -87,11 +87,19 @@ def static_box(observations, width, height, padding):
     return [int(round(x)) for x in (max(0,x1-padding*bw),max(0,y1-padding*bh),min(width,x2+padding*bw),min(height,y2+padding*bh))]
 
 def prepare_analysis_video(video, root):
-    """Create the same frame-preserving CFR representation used by upload."""
+    """Return the video to analyse.
+
+    Constant-frame-rate input (proven from packet timestamps) without
+    rotation metadata is analysed as is: the batch needs no browser
+    playback, so there is nothing to convert.  Other input gets the upload's
+    frame-preserving CFR normalization (``preserve_cfr=True``, as in
+    upload_video), which also bakes rotation into the pixels."""
+    if not get_rotation(str(video)) and _fast_cfr_probe(str(video)) is not None:
+        return Path(video)
     destination=root/"normalized_inputs"/video.name
     destination.parent.mkdir(parents=True,exist_ok=True)
     shutil.copy2(video,destination)
-    normalized=normalize_video(str(destination),add_audio=False)
+    normalized=normalize_video(str(destination),add_audio=False,preserve_cfr=True)
     return Path(normalized["path"])
 
 def discover(video, model, sample_fps, device, imgsz, conf, min_coverage, padding, gait_visibility=False):
