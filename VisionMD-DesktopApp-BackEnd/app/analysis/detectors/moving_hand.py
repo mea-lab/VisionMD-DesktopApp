@@ -28,7 +28,7 @@ MERGE_DISTANCE = 3.0
 # The label alone may pick a hand only if it is seen in this share of frames.
 MIN_LABEL_COVERAGE = 0.3
 # Hands seen in at least this share of frames are not penalised for gaps.
-FULL_COVERAGE = 0.3
+FULL_COVERAGE = 0.6
 
 
 def frame_hands(detection_result, to_frame):
@@ -138,10 +138,14 @@ def select_moving_hand(frames, side, signal, fps=30.0):
         values = np.asarray(values, dtype=float)
         movement = float(np.percentile(values, 95) - np.percentile(values, 5)) if len(values) > 1 else 0.0
         coverage = len(h["frames"]) / n
-        # A hand seen in a third of the clip or more counts fully: the task
-        # hand is often raised only for part of the clip (subjects may do the
-        # other hand first).  Rarely seen hands are down-weighted.
-        summaries.append({"movement": movement * min(1.0, coverage / FULL_COVERAGE), "range": movement,
+        # Down-weight hands seen in less than FULL_COVERAGE of the clip, and by
+        # up to half those whose left/right label flickers (|vote| near 0):
+        # short, inconsistently labelled fragments are often partial or false
+        # detections with an inflated range.  A task hand raised for only part
+        # of the clip still reaches a near-tie, which the label then decides.
+        consistency = abs(float(np.mean(votes)))
+        summaries.append({"movement": movement * min(1.0, coverage / FULL_COVERAGE) * (0.5 + 0.5 * consistency),
+                          "range": movement,
                           "coverage": coverage, "label_vote": float(np.mean(votes)),
                           "frames": h["frames"]})
     quality = {"version": "visionmd-moving-hand-v1", "hand_count": len(summaries),
