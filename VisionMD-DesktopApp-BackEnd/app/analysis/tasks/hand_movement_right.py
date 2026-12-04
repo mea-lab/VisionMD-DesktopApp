@@ -238,7 +238,7 @@ class HandMovementRightTask(BaseTask):
         LM = HandMovementRightTask.LANDMARKS
         chosen, self.hand_selection_quality = select_moving_hand(
             hands_per_frame, "Right",
-            lambda p: sum(math.dist(p[LM[k]][:2], p[LM['WRIST']][:2]) for k in ('INDEX_FINGER_TIP', 'MIDDLE_FINGER_TIP', 'RING_FINGER_TIP')) / 3.0,
+            lambda p: float(np.median([math.dist(p[LM[k]][:2], p[LM['WRIST']][:2]) for k in ('INDEX_FINGER_TIP', 'MIDDLE_FINGER_TIP', 'RING_FINGER_TIP')])),
             fps=float(self.video_fps or 30))
         for hands, index in zip(hands_per_frame, chosen):
             if index is None:
@@ -263,11 +263,13 @@ class HandMovementRightTask(BaseTask):
                 continue
 
             index_finger, middle_finger, ring_finger, wrist = frame_lms
-            distance = (
-                math.dist(index_finger, wrist) +
-                math.dist(middle_finger, wrist) +
-                math.dist(ring_finger, wrist)
-            ) / 3.0
+            # Median, not mean, of the three fingertip-to-wrist distances: one
+            # fingertip that jumps off its finger cannot move the signal.
+            distance = float(np.median([
+                math.dist(index_finger, wrist),
+                math.dist(middle_finger, wrist),
+                math.dist(ring_finger, wrist),
+            ]))
 
             prev_dist = distance
             signal.append(distance)
