@@ -100,63 +100,6 @@ def _mid(a, b):
     return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
 
 
-LEG_PAIRS = [(MP[f"LEFT_{n}"], MP[f"RIGHT_{n}"]) for n in ("HIP", "KNEE", "ANKLE", "HEEL", "FOOT_INDEX")]
-# A frame's legs are swapped back when the swapped assignment fits the previous
-# frame this much better, and the kept assignment moved by at least
-# SWAP_MIN_MOVE shank lengths (so overlapping legs in side views do not flip on
-# noise).
-SWAP_RATIO = 0.5
-SWAP_MIN_MOVE = 0.25
-
-
-def repair_leg_swaps(frames):
-    """Undo frame-level left/right leg swaps in 33-point pose frames.
-
-    MediaPipe Pose sometimes assigns the left-leg landmarks to the right leg
-    for a few frames (leg crossing the body, overlapping legs in side views).
-    Each frame is compared with the last observed frame: if exchanging the
-    left and right leg points fits much better, they are exchanged.  If most
-    frames end up exchanged the start itself was swapped, so the labels are
-    kept as detected instead.  Returns (frames, number of frames changed).
-    """
-    frames = [[list(p) for p in f] if _is_full_pose(f) else f for f in frames]
-    shanks = [math.dist(_xy(f[MP["LEFT_KNEE"]]), _xy(f[MP["LEFT_ANKLE"]])) for f in frames if _is_full_pose(f)] + \
-             [math.dist(_xy(f[MP["RIGHT_KNEE"]]), _xy(f[MP["RIGHT_ANKLE"]])) for f in frames if _is_full_pose(f)]
-    shanks = [v for v in shanks if v > 0]
-    if not shanks:
-        return frames, 0
-    scale = float(np.median(shanks))
-
-    def cost(f, prev, swap):
-        total = 0.0
-        for l, r in LEG_PAIRS:
-            a, b = (f[r], f[l]) if swap else (f[l], f[r])
-            total += math.dist(_xy(a), _xy(prev[l])) + math.dist(_xy(b), _xy(prev[r]))
-        return total / (2 * len(LEG_PAIRS))
-
-    swapped = [False] * len(frames)
-    prev = None
-    for i, f in enumerate(frames):
-        if not _is_full_pose(f):
-            continue
-        if prev is not None:
-            keep, swap = cost(f, prev, False), cost(f, prev, True)
-            if keep > SWAP_MIN_MOVE * scale and swap < SWAP_RATIO * keep:
-                swapped[i] = True
-                for l, r in LEG_PAIRS:
-                    f[l], f[r] = f[r], f[l]
-        prev = f
-    observed = sum(_is_full_pose(f) for f in frames)
-    if observed and sum(swapped) > observed / 2:
-        # The consistent sequence disagrees with most raw labels: flip it all.
-        for f in frames:
-            if _is_full_pose(f):
-                for l, r in LEG_PAIRS:
-                    f[l], f[r] = f[r], f[l]
-        swapped = [_is_full_pose(f) and not s for f, s in zip(frames, swapped)]
-    return frames, int(sum(swapped))
-
-
 def _fill_forward(values):
     """Replace None with the previous valid value (first valid value at the start)."""
     first = next((v for v in values if v is not None), 0.0)
@@ -252,7 +195,6 @@ class LowerLimbTapTask(BaseTask):
         output["allLandMarks"] = all_landmarks
         output["normalization_factor"] = normalization_factor
         output["landmarkGapQuality"] = self.landmark_gap_quality
-        output["legSwapQuality"] = getattr(self, "leg_swap_quality", None)
         output["signal_version"] = self.signal_version
         return output
 
@@ -331,15 +273,6 @@ class LowerLimbTapTask(BaseTask):
             essential.append(px(landmarks[self._idx("HEEL")]))
         return essential
 
-    def essential_from_points(self, points):
-        """Essential landmarks from a 33-point frame already in pixel coordinates."""
-        essential = [_mid(_xy(points[MP["LEFT_SHOULDER"]]), _xy(points[MP["RIGHT_SHOULDER"]])),
-                     list(_xy(points[self._idx(self.target_name)])),
-                     _mid(_xy(points[MP["LEFT_HIP"]]), _xy(points[MP["RIGHT_HIP"]]))]
-        if self.MOVEMENT == "toe_tapping" and self.signal_version == "v2":
-            essential.append(list(_xy(points[self._idx("HEEL")])))
-        return essential
-
     def extract_landmarks(self) -> tuple:
         detector = self.get_detector()
 
@@ -386,12 +319,6 @@ class LowerLimbTapTask(BaseTask):
         video.release()
         detector.close()
 
-        all_landmarks, swapped = repair_leg_swaps(all_landmarks)
-        self.leg_swap_quality = {"version": "visionmd-leg-swap-v1", "swapped_frame_count": swapped,
-                                 "frame_count": len(all_landmarks)}
-        if swapped:
-            essential_landmarks = [self.essential_from_points(f) if _is_full_pose(f) else []
-                                   for f in all_landmarks]
         self.check_landmark_gaps(essential_landmarks, self.label)
         return essential_landmarks, all_landmarks
 
