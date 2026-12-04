@@ -41,7 +41,9 @@ TASK_DIR_RE = re.compile(r"^(LA|TT|FT|HM)_")
 HAND_DIR_RE = re.compile(r"^(FT|HM)_")
 
 STATE = {"roots": [], "decisions_path": None, "decisions": {}, "items": {},
-         "previous": {}, "groups_by_name": False, "extra_flags": {}, "hand_roots": []}
+         "previous": {}, "groups_by_name": False, "extra_flags": {}, "hand_roots": [],
+         "taps": {}, "taps_path": None}
+TAP_FIELDS = ["video_name", "task", "group", "tap_count", "tap_times_s", "counted_at"]
 LOCK = threading.Lock()
 
 
@@ -165,6 +167,8 @@ def public_item(it):
     dec = STATE["decisions"].get(dkey(it["group"], it["video_name"], it["task"]))
     d["decision"] = dec["decision"] if dec else None
     d["note"] = dec["note"] if dec else ""
+    tap = STATE["taps"].get(dkey(it["group"], it["video_name"], it["task"]))
+    d["taps"] = [float(t) for t in tap["tap_times_s"].split(";") if t] if tap else []
     d["has_video"] = bool(it["_video"] and os.path.isfile(it["_video"]))
     d["has_overlay"] = bool(it["_overlay"] and os.path.isfile(it["_overlay"]))
     return d
@@ -179,6 +183,29 @@ def load_decisions():
             for r in csv.DictReader(f):
                 out[dkey(r.get("group", ""), r.get("video_name", ""), r.get("task", ""))] = r
     STATE["decisions"] = out
+
+
+def load_taps():
+    p = STATE["taps_path"]
+    out = {}
+    if os.path.isfile(p):
+        with open(p, newline="") as f:
+            for r in csv.DictReader(f):
+                out[dkey(r.get("group", ""), r.get("video_name", ""), r.get("task", ""))] = r
+    STATE["taps"] = out
+
+
+def save_taps():
+    p = STATE["taps_path"]
+    fd, tmp = tempfile.mkstemp(prefix=".taps_", suffix=".tmp", dir=os.path.dirname(p))
+    with os.fdopen(fd, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=TAP_FIELDS, extrasaction="ignore")
+        w.writeheader()
+        for r in STATE["taps"].values():
+            w.writerow(r)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, p)
 
 
 def save_decisions():
@@ -343,8 +370,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_file(p, ct, ranged=(kind == "video"))
 
     def do_POST(self):
-        m = re.match(r"^/api/decision/([0-9a-f]{12})$", urlparse(self.path).path)
-        if not m:
+        path = urlparse(self.path).path
+        t = re.match(r"^/api/taps/([0-9a-f]{12})$", path)
+        m = re.match(r"^/api/decision/([0-9a-f]{12})$", path)
+        if not (m or t):
             return self.err(404, "not found")
         # Require a JSON body: cross-site pages cannot send this content type
         # to localhost without a CORS preflight, which this server never grants.
@@ -355,6 +384,25 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(n, 1 << 20)) or b"{}")
         except Exception:
             return self.err(400, "bad json")
+        if t:
+            try:
+                times = sorted(round(float(x), 3) for x in body.get("times", []))
+            except (TypeError, ValueError):
+                return self.err(400, "times must be numbers")
+            with LOCK:
+                it = STATE["items"].get(t.group(1))
+                if it is None:
+                    return self.err(404, "unknown id")
+                key = dkey(it["group"], it["video_name"], it["task"])
+                if times:
+                    STATE["taps"][key] = {
+                        "video_name": it["video_name"], "task": it["task"], "group": it["group"],
+                        "tap_count": len(times), "tap_times_s": ";".join(f"{x:.3f}" for x in times),
+                        "counted_at": datetime.now().astimezone().isoformat(timespec="seconds")}
+                else:
+                    STATE["taps"].pop(key, None)
+                save_taps()
+            return self.send_json({"ok": True, "tap_count": len(times)})
         dec = str(body.get("decision", "")).lower()
         note = str(body.get("note", ""))
         with LOCK:
@@ -406,6 +454,8 @@ def main():
         if not os.path.isdir(r):
             ap.error(f"not a directory: {r}")
     load_decisions()
+    STATE["taps_path"] = os.path.join(os.path.dirname(STATE["decisions_path"]), "tap_counts.csv")
+    load_taps()
     scan()
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     print(f"Review server: http://127.0.0.1:{a.port}/  ({len(STATE['items'])} items, "
