@@ -12,7 +12,7 @@ The rest of this document goes over the development, testing and deployment of V
 ## Minimum Prerequisites
 
 - Conda or Miniconda
-- Python 3.10
+- Python 3.12 (installed by the backend conda environment)
 - Node.js and npm
 
 ## Development Setup

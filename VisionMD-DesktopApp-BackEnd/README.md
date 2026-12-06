@@ -59,20 +59,39 @@ from the user cache. Supported Linux architectures are x86-64 and arm64. See
 [video normalization](docs/video_normalization.md#consistent-linux-binaries).
 
 ## Prerequisites
-- Anaconda (or Miniconda)  
-- Python 3.10
+- Anaconda or Miniconda (the environment installs Python 3.12)
+- Windows or Linux: an NVIDIA GPU with driver 580 or newer (`nvidia-smi` shows
+  the version). Linux works on x86-64 and arm64.
+- macOS: Apple Silicon (M1 or newer), macOS 14 or newer
+- Git LFS, for the hand detector model
 
 ## Development
 Follow the below steps to get the server running for development.
 
 ### 1. Create and Activate the Conda Environment
 
-Use the provided `environment.yml` file to recreate the exact development environment. Make sure you use the environment according to your OS.
+Run these from this `VisionMD-DesktopApp-BackEnd` folder, choosing the file
+for your OS (`windows`, `linux` or `mac`):
 
 ```bash
 conda env create -f environment_{OS}.yml
 conda activate VisionMD
 ```
+
+Check that PyTorch can use the GPU:
+
+```bash
+python -c "import torch; print(torch.__version__, torch.cuda.is_available() or torch.backends.mps.is_available())"
+```
+
+This should print `2.14.0+cu130 True` on Windows and Linux, and `2.14.0 True`
+on macOS. On Windows and Linux the environment files install PyTorch's CUDA 13.0
+build from download.pytorch.org (PyTorch from PyPI is CPU-only on Windows). If
+your NVIDIA driver is older than 580, change `cu130` to `cu126` in the
+environment file before creating the environment.
+
+To rebuild an existing environment, remove it first with
+`conda env remove -n VisionMD`.
 
 ### 2. Install the model assets
 
